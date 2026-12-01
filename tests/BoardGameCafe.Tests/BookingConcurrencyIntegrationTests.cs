@@ -1,0 +1,169 @@
+﻿using BoardGameCafe.Web.Application.Common;
+using BoardGameCafe.Web.Application.Dtos;
+using BoardGameCafe.Web.Domain.Entities;
+using BoardGameCafe.Web.Domain.Enums;
+using Microsoft.EntityFrameworkCore;
+
+namespace BoardGameCafe.Tests;
+
+[Trait("Category", "Integration")]
+public class BookingConcurrencyIntegrationTests : IClassFixture<SqlServerBookingTestFixture>
+{
+    private static readonly DateTime TargetDate = new(2026, 12, 1);
+    private readonly SqlServerBookingTestFixture _fixture;
+    
+    public BookingConcurrencyIntegrationTests(SqlServerBookingTestFixture fixture)
+    {
+        _fixture = fixture;
+    }
+    
+    [Fact]
+    public async Task CreateAsync_ValidRequestAgainstSqlServer_PersistsReservationAndGuaranteedCopy()
+    {
+        if (!_fixture.IsAvailable)
+        {
+            return;
+        }
+        
+        var scenario = await _fixture.SeedSingleTableScenarioAsync(includeGameCopy: true);
+        var startAt = TargetDate.AddHours(14);
+        var endAt = TargetDate.AddHours(16);
+        
+        await using var requestDb = _fixture.CreateDbContext();
+        var bookingService = SqlServerBookingTestFixture.CreateBookingService(requestDb, scenario.CustomerId);
+        
+        var command = new CreateReservationCommand(
+        CustomerUserId: scenario.CustomerId,
+        StartAt: startAt,
+        EndAt: endAt,
+        PartySize: 4,
+        GameId: scenario.GameId,
+        CafeId: scenario.CafeId);
+        
+        var result = await bookingService.CreateAsync(command, CancellationToken.None);
+        
+        Assert.True(result.IsSuccess);
+        Assert.Equal(scenario.TableId, result.Value!.TableId);
+        Assert.Equal(scenario.GameCopyId, result.Value.GameCopyId);
+        Assert.True(result.Value.IsCopyGuaranteed);
+        
+        await using var verifyDb = _fixture.CreateDbContext();
+        var persisted = await verifyDb.Reservations
+            .Include(r => r.Games)
+            .SingleAsync(r => r.Id == result.Value.Id);
+        
+        Assert.Equal(ReservationStatus.Pending, persisted.Status);
+        Assert.Single(persisted.Games);
+        Assert.Equal(scenario.GameCopyId, persisted.Games.Single().GameCopyId);
+    }
+    
+    [Fact]
+    public async Task CreateAsync_OverlappingBookingOnSameTable_ReturnsReservationConflict()
+    {
+        if (!_fixture.IsAvailable)
+        {
+            return;
+        }
+        
+        var scenario = await _fixture.SeedSingleTableScenarioAsync(includeGameCopy: false);
+        var startAt = TargetDate.AddHours(17);
+        var endAt = TargetDate.AddHours(19);
+        
+        // Request 1 books the only table
+        await using (var firstDb = _fixture.CreateDbContext())
+        {
+            var firstService = SqlServerBookingTestFixture.CreateBookingService(firstDb, scenario.CustomerId);
+            var firstResult = await firstService.CreateAsync(
+                new CreateReservationCommand(
+                    CustomerUserId: scenario.CustomerId,
+                    StartAt: startAt,
+                    EndAt: endAt,
+                    PartySize: 4,
+                    CafeId: scenario.CafeId),
+                CancellationToken.None);
+            
+            Assert.True(firstResult.IsSuccess);
+        }
+        
+        // Request 2 tries to book an overlapping interval on the same table
+        await using (var secondDb = _fixture.CreateDbContext())
+        {
+            var secondService = SqlServerBookingTestFixture.CreateBookingService(secondDb, scenario.CustomerId);
+            var secondResult = await secondService.CreateAsync(
+                new CreateReservationCommand(
+                    CustomerUserId: scenario.CustomerId,
+                    StartAt: startAt.AddMinutes(30),
+                    EndAt: endAt.AddMinutes(30),
+                    PartySize: 2,
+                    CafeId: scenario.CafeId),
+                CancellationToken.None);
+            
+            Assert.True(secondResult.IsFailure);
+            Assert.Equal(ErrorCodes.ReservationConflict, secondResult.ErrorCode);
+        }
+        
+        await using var verifyDb = _fixture.CreateDbContext();
+        var count = await verifyDb.Reservations.CountAsync(r => r.TableId == scenario.TableId);
+        Assert.Equal(1, count);
+    }
+    
+    [Fact]
+    public async Task CreateAsync_GameCopyWithin15MinuteTurnaroundBuffer_ReturnsCopyNotAvailable()
+    {
+        if (!_fixture.IsAvailable)
+        {
+            return;
+        }
+        
+        var scenario = await _fixture.SeedSingleTableScenarioAsync(includeGameCopy: true);
+        
+        // Add a second free table so table availability is NOT the bottleneck—only the single game copy is
+        await using (var setupDb = _fixture.CreateDbContext())
+        {
+            var zone = await setupDb.Zones.FirstAsync();
+            setupDb.Tables.Add(new Table
+            {
+                ZoneId = zone.Id,
+                Name = "T2",
+                Capacity = 4,
+                IsActive = true
+            });
+            await setupDb.SaveChangesAsync();
+        }
+        
+        // First booking: 11:00 - 13:00 (copy is blocked until 13:15 with the 15-min buffer)
+        await using (var firstDb = _fixture.CreateDbContext())
+        {
+            var firstService = SqlServerBookingTestFixture.CreateBookingService(firstDb, scenario.CustomerId);
+            var firstResult = await firstService.CreateAsync(
+                new CreateReservationCommand(
+                    CustomerUserId: scenario.CustomerId,
+                    StartAt: TargetDate.AddHours(11),
+                    EndAt: TargetDate.AddHours(13),
+                    PartySize: 4,
+                    GameId: scenario.GameId,
+                    CafeId: scenario.CafeId),
+                CancellationToken.None);
+            
+            Assert.True(firstResult.IsSuccess);
+        }
+        
+        // Second booking starts at 13:10 (inside the 15-minute copy turnaround buffer)
+        await using (var secondDb = _fixture.CreateDbContext())
+        {
+            var secondService = SqlServerBookingTestFixture.CreateBookingService(secondDb, scenario.CustomerId);
+            var secondResult = await secondService.CreateAsync(
+                new CreateReservationCommand(
+                    CustomerUserId: scenario.CustomerId,
+                    StartAt: TargetDate.AddHours(13).AddMinutes(10),
+                    EndAt: TargetDate.AddHours(15),
+                    PartySize: 4,
+                    GameId: scenario.GameId,
+                    CafeId: scenario.CafeId),
+                CancellationToken.None);
+            
+            Assert.True(secondResult.IsFailure);
+            Assert.Equal(ErrorCodes.CopyNotAvailable, secondResult.ErrorCode);
+        }
+    }
+}
