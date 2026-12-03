@@ -166,4 +166,54 @@ public class BookingConcurrencyIntegrationTests : IClassFixture<SqlServerBooking
             Assert.Equal(ErrorCodes.CopyNotAvailable, secondResult.ErrorCode);
         }
     }
+    
+    [Fact]
+    public async Task CreateAsync_20ParallelRequestsForSameTable_OnlyOneSucceedsAnd19ReturnConflict()
+    {
+        if (!_fixture.IsAvailable)
+        {
+            return;
+        }
+        
+        const int concurrentRequests = 20;
+        var scenario = await _fixture.SeedSingleTableScenarioAsync(includeGameCopy: true);
+        var startAt = TargetDate.AddHours(14);
+        var endAt = TargetDate.AddHours(16);
+        
+        var startGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        
+        var tasks = Enumerable.Range(0, concurrentRequests)
+            .Select(_ => Task.Run(async () =>
+            {
+                await startGate.Task;
+                
+                await using var requestDb = _fixture.CreateDbContext();
+                var bookingService = SqlServerBookingTestFixture.CreateBookingService(requestDb, scenario.CustomerId);
+                
+                return await bookingService.CreateAsync(
+                new CreateReservationCommand(
+                CustomerUserId: scenario.CustomerId,
+                StartAt: startAt,
+                EndAt: endAt,
+                PartySize: 4,
+                GameId: scenario.GameId,
+                CafeId: scenario.CafeId),
+                CancellationToken.None);
+            }))
+            .ToArray();
+        
+        startGate.SetResult();
+        var results = await Task.WhenAll(tasks);
+        
+        var successes = results.Where(r => r.IsSuccess).ToList();
+        var failures =  results.Where(r => r.IsFailure).ToList();
+        
+        Assert.Single(successes);
+        Assert.Equal(concurrentRequests - 1, failures.Count);
+        Assert.All(failures, f => Assert.Equal(ErrorCodes.ReservationConflict, f.ErrorCode));
+        
+        await using var verifyDb = _fixture.CreateDbContext();
+        var persistedCount = await verifyDb.Reservations.CountAsync(r => r.TableId == scenario.TableId);
+        Assert.Equal(1, persistedCount);
+    }
 }
