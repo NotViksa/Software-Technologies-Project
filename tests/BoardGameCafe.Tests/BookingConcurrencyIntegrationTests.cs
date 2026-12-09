@@ -1,4 +1,5 @@
-﻿using BoardGameCafe.Web.Application.Common;
+﻿using System.Diagnostics;
+using BoardGameCafe.Web.Application.Common;
 using BoardGameCafe.Web.Application.Dtos;
 using BoardGameCafe.Web.Domain.Entities;
 using BoardGameCafe.Web.Domain.Enums;
@@ -215,5 +216,143 @@ public class BookingConcurrencyIntegrationTests : IClassFixture<SqlServerBooking
         await using var verifyDb = _fixture.CreateDbContext();
         var persistedCount = await verifyDb.Reservations.CountAsync(r => r.TableId == scenario.TableId);
         Assert.Equal(1, persistedCount);
+    }
+    
+    [Fact]
+    public async Task CreateAsync_20ParallelRequestsForSingleGameCopy_OnlyOneSucceeds()
+    {
+        if (!_fixture.IsAvailable)
+        {
+            return;
+        }
+        
+        const int concurrentRequests = 20;
+        var scenario = await _fixture.SeedSingleTableScenarioAsync(includeGameCopy: true);
+        
+        // Seed 20 extra tables so tables are NOT the bottleneck; only the single game copy is
+        await using (var setupDb = _fixture.CreateDbContext())
+        {
+            var zone =  await setupDb.Zones.FirstAsync();
+            for (var i = 2; i <= concurrentRequests + 1; i++)
+            {
+                setupDb.Tables.Add(new Table
+                {
+                    ZoneId = zone.Id,
+                    Name = $"T{i}",
+                    Capacity = 4,
+                    IsActive = true
+                });
+            }
+            
+            await setupDb.SaveChangesAsync();
+        }
+        
+        var startAt = TargetDate.AddHours(15);
+        var endAt = TargetDate.AddHours(17);
+        var startGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        
+        var tasks = Enumerable.Range(0, concurrentRequests)
+            .Select(_ => Task.Run(async () =>
+            {
+                await startGate.Task;
+                
+                await using var requestDb = _fixture.CreateDbContext();
+                var bookingService = SqlServerBookingTestFixture.CreateBookingService(requestDb, scenario.CustomerId);
+                
+                return await bookingService.CreateAsync(
+                new CreateReservationCommand(
+                CustomerUserId: scenario.CustomerId,
+                StartAt: startAt,
+                EndAt: endAt,
+                PartySize: 4,
+                GameId: scenario.GameId,
+                CafeId: scenario.CafeId),
+                CancellationToken.None);
+            }))
+            .ToArray();
+        
+        startGate.SetResult();
+        var results = await Task.WhenAll(tasks);
+        
+        var successes = results.Where(r => r.IsSuccess).ToList();
+        var failures =  results.Where(r => r.IsFailure).ToList();
+        
+        Assert.Single(successes);
+        Assert.Equal(concurrentRequests - 1, failures.Count);
+        Assert.All(failures, f => Assert.Equal(ErrorCodes.CopyNotAvailable, f.ErrorCode));
+        
+        await using var verifyDb = _fixture.CreateDbContext();
+        var reservedCopiesCount = await verifyDb.ReservationGames.CountAsync(rg => rg.GameCopyId == scenario.GameCopyId);
+        Assert.Equal(1, reservedCopiesCount);
+    }
+    
+    [Fact]
+    public async Task CreateAsync_20ParallelRequests_CompletesWithinSub1SecondAverageLatency()
+    {
+        if (!_fixture.IsAvailable)
+        {
+            return;
+        }
+        
+        const int concurrentRequests = 20;
+        var scenario = await _fixture.SeedSingleTableScenarioAsync(includeGameCopy: true);
+        
+        // Warm up EF Core query compilation and SQL connection pool on a separate morning slot
+        await using (var warmupDb = _fixture.CreateDbContext())
+        {
+            var warmupService = SqlServerBookingTestFixture.CreateBookingService(warmupDb, scenario.CustomerId);
+            var warmup = await warmupService.CreateAsync(
+            new CreateReservationCommand(
+            CustomerUserId: scenario.CustomerId,
+            StartAt: TargetDate.AddHours(10),
+            EndAt: TargetDate.AddHours(11),
+            PartySize: 4,
+            GameId: scenario.GameId,
+            CafeId: scenario.CafeId),
+            CancellationToken.None);
+            
+            Assert.True(warmup.IsSuccess, $"{warmup.ErrorCode}: {warmup.ErrorMessage}");
+        }
+        
+        var startAt = TargetDate.AddHours(18);
+        var endAt = TargetDate.AddHours(20);
+        var startGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        
+        var tasks = Enumerable.Range(0, concurrentRequests)
+            .Select(_ => Task.Run(async () =>
+            {
+                await startGate.Task;
+                
+                var sw = Stopwatch.StartNew();
+                await using var requestDb = _fixture.CreateDbContext();
+                var bookingService = SqlServerBookingTestFixture.CreateBookingService(requestDb, scenario.CustomerId);
+                
+                var result = await bookingService.CreateAsync(
+                new CreateReservationCommand(
+                CustomerUserId: scenario.CustomerId,
+                StartAt: startAt,
+                EndAt: endAt,
+                PartySize: 4,
+                GameId: scenario.GameId,
+                CafeId: scenario.CafeId),
+                CancellationToken.None);
+                
+                sw.Stop();
+                return (Result: result, ElapsedMs: sw.Elapsed.TotalMilliseconds);
+            }))
+            .ToArray();
+        
+        var batchWatch = Stopwatch.StartNew();
+        startGate.SetResult();
+        var outcomes = await Task.WhenAll(tasks);
+        batchWatch.Stop();
+        
+        Assert.Equal(1, outcomes.Count(o => o.Result.IsSuccess));
+        Assert.Equal(concurrentRequests - 1, outcomes.Count(o => o.Result.ErrorCode == ErrorCodes.ReservationConflict));
+        
+        var averageLatencyMs = outcomes.Average(o => o.ElapsedMs);
+        Assert.True(
+        averageLatencyMs < 1000,
+        $"Expected average concurrent allocation latency < 1000ms, but measured {averageLatencyMs:F1}ms (batch total: {batchWatch.ElapsedMilliseconds}ms).");
     }
 }
