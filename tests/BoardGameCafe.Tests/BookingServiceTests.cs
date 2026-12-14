@@ -218,6 +218,33 @@ public class BookingServiceTests
         Assert.Equal(ReservationStatus.Cancelled, updated!.Status);
     }
     
+    [Fact]
+    public async Task ProcessExpirationsAsync_UpdatesExpiredConfirmedAndInSessionOnly()
+    {
+        await using var dbContext = CreateDbContext();
+        
+        // 14:00 - 16:00 Confirmed -> at 14:20 should become NoShow (past 15-min grace)
+        var expiredConfirmed = await SeedReservationAsync(dbContext, Guid.NewGuid(), ReservationStatus.Confirmed);
+        
+        // 14:00 - 16:00 InSession -> at 16:05 should become Overdue (shifted earlier to test same clock)
+        var expiredInSession = await SeedReservationAsync(dbContext, Guid.NewGuid(), ReservationStatus.InSession);
+        expiredInSession.StartAt = BaseDate.AddHours(12);
+        expiredInSession.EndAt = BaseDate.AddHours(14);
+        
+        // 14:00 - 16:00 Pending -> should NOT be touched
+        var untouchedPending = await SeedReservationAsync(dbContext, Guid.NewGuid());
+        
+        await dbContext.SaveChangesAsync();
+        
+        var service = CreateService(dbContext, FakeCurrentUserContext.Staff(Guid.NewGuid()));
+        var updatedCount = await service.ProcessExpirationsAsync(BaseDate.AddHours(14).AddMinutes(20), CancellationToken.None);
+        
+        Assert.Equal(2, updatedCount);
+        Assert.Equal(ReservationStatus.NoShow, (await dbContext.Reservations.FindAsync(expiredConfirmed.Id))!.Status);
+        Assert.Equal(ReservationStatus.Overdue, (await dbContext.Reservations.FindAsync(expiredInSession.Id))!.Status);
+        Assert.Equal(ReservationStatus.Pending, (await dbContext.Reservations.FindAsync(untouchedPending.Id))!.Status);
+    }
+    
     private sealed class FakeCurrentUserContext : ICurrentUserContext
     {
         public Guid? UserId { get; private init; }

@@ -1,4 +1,5 @@
 ﻿using BoardGameCafe.Web.Application.Common;
+using BoardGameCafe.Web.Domain.Entities;
 using BoardGameCafe.Web.Domain.Enums;
 
 namespace BoardGameCafe.Web.Domain.Rules;
@@ -41,5 +42,37 @@ public static class ReservationStateMachine
 
         return Result.Failure(ErrorCodes.InvalidStateTransition, 
         $"Invalid reservation state transition from '{current}' to '{next}'.");
+    }
+    
+    public const int NoShowGracePeriodMinutes = 15;
+    
+    public static bool ShouldMarkNoShow(ReservationStatus status, DateTime startAt, DateTime currentTime, int gracePeriodMinutes = NoShowGracePeriodMinutes)
+    {
+        return status == ReservationStatus.Confirmed &&
+               currentTime >= startAt.AddMinutes(gracePeriodMinutes);
+    }
+    
+    public static bool ShouldMarkOverdue(ReservationStatus status, DateTime endAt, DateTime currentTime)
+    {
+        return status == ReservationStatus.InSession &&
+               currentTime > endAt;
+    }
+    
+    public static ReservationStatus? EvaluateAutomaticTransition(
+        Reservation reservation,
+        DateTime currentTime,
+        int noShowGracePeriodMinutes = NoShowGracePeriodMinutes)
+    {
+        if (ShouldMarkNoShow(reservation.Status, reservation.StartAt, currentTime, noShowGracePeriodMinutes))
+        {
+            return ReservationStatus.NoShow;
+        }
+        
+        if (ShouldMarkOverdue(reservation.Status, reservation.EndAt, currentTime))
+        {
+            return ReservationStatus.Overdue;
+        }
+        
+        return null;
     }
 }
