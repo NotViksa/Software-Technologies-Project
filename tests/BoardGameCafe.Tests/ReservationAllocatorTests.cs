@@ -301,4 +301,173 @@ public class ReservationAllocatorTests
         Assert.True(result.IsFailure);
         Assert.Equal(ErrorCodes.ValidationError, result.ErrorCode);
     }
+    
+    [Fact]
+    public void Allocate_WithPreferredTableId_SelectsPreferredTableOverSmallerBestFit()
+    {
+        var day = new DateTime(2026, 12, 12);
+        var smallTable = new Table { Id = Guid.NewGuid(), Name = "T1", Capacity = 2, IsActive = true };
+        var preferredLargeTable = new Table { Id = Guid.NewGuid(), Name = "T2", Capacity = 6, IsActive = true };
+        
+        var result = ReservationAllocator.Allocate(
+            partySize: 2,
+            startAt: day.AddHours(14),
+            endAt: day.AddHours(16),
+            openingTime: new TimeSpan(10, 0, 0),
+            closingTime: new TimeSpan(23, 0, 0),
+            candidateTables: [smallTable, preferredLargeTable],
+            existingReservations: [],
+            preferredTableId: preferredLargeTable.Id);
+        
+        Assert.True(result.IsSuccess);
+        Assert.Equal(preferredLargeTable.Id, result.Value.Table.Id);
+    }
+    
+    [Fact]
+    public void Allocate_WithPreferredTableOccupied_ReturnsReservationConflictEvenWhenOtherTableIsFree()
+    {
+        var day = new DateTime(2026, 12, 12);
+        var preferredTable = new Table { Id = Guid.NewGuid(), Name = "T1", Capacity = 4, IsActive = true };
+        var otherFreeTable = new Table { Id = Guid.NewGuid(), Name = "T2", Capacity = 4, IsActive = true };
+        
+        var existing = new Reservation
+        {
+            TableId = preferredTable.Id,
+            StartAt = day.AddHours(14),
+            EndAt = day.AddHours(16),
+            PartySize = 4,
+            Status = ReservationStatus.Confirmed
+        };
+        
+        var result = ReservationAllocator.Allocate(
+            partySize: 4,
+            startAt: day.AddHours(15),
+            endAt: day.AddHours(17),
+            openingTime: new TimeSpan(10, 0, 0),
+            closingTime: new TimeSpan(23, 0, 0),
+            candidateTables: [preferredTable, otherFreeTable],
+            existingReservations: [existing],
+            preferredTableId: preferredTable.Id);
+        
+        Assert.True(result.IsFailure);
+        Assert.Equal(ErrorCodes.ReservationConflict, result.ErrorCode);
+    }
+    
+    [Fact]
+    public void Allocate_ExactOpeningAndClosingHoursBoundary_Succeeds()
+    {
+        var day = new DateTime(2026, 12, 12);
+        var table = new Table { Id = Guid.NewGuid(), Name = "T1", Capacity = 4, IsActive = true };
+        
+        var result = ReservationAllocator.Allocate(
+            partySize: 4,
+            startAt: day.AddHours(10),
+            endAt: day.AddHours(23),
+            openingTime: new TimeSpan(10, 0, 0),
+            closingTime: new TimeSpan(23, 0, 0),
+            candidateTables: [table],
+            existingReservations: []);
+        
+        Assert.True(result.IsSuccess);
+        Assert.Equal(table.Id, result.Value.Table.Id);
+    }
+    
+    [Fact]
+    public void Allocate_GameCopyStartingExactlyAt15MinuteTurnaroundBoundary_Succeeds()
+    {
+        var day = new DateTime(2026, 12, 12);
+        var gameId = Guid.NewGuid();
+        var copyId = Guid.NewGuid();
+        var table1 = new Table { Id = Guid.NewGuid(), Name = "T1", Capacity = 4, IsActive = true };
+        var table2 = new Table { Id = Guid.NewGuid(), Name = "T2", Capacity = 4, IsActive = true };
+        
+        var copy = new GameCopy
+        {
+            Id = copyId,
+            GameId = gameId,
+            InventoryCode = "CATAN-01",
+            Condition = GameCondition.New,
+            Status = GameCopyStatus.Available
+        };
+        
+        // Ends at 14:00 -> blocked through 14:15; next booking at 14:15 must succeed
+        var earlierReservation = new Reservation
+        {
+            Id = Guid.NewGuid(),
+            TableId = table1.Id,
+            StartAt = day.AddHours(12),
+            EndAt = day.AddHours(14),
+            PartySize = 4,
+            Status = ReservationStatus.Confirmed,
+            Games =
+            [
+                new ReservationGame
+                {
+                    GameId = gameId,
+                    GameCopyId = copyId,
+                    IsCopyGuaranteed = true
+                }
+            ]
+        };
+        
+        var result = ReservationAllocator.Allocate(
+            partySize: 4,
+            startAt: day.AddHours(14).AddMinutes(15),
+            endAt: day.AddHours(16),
+            openingTime: new TimeSpan(10, 0, 0),
+            closingTime: new TimeSpan(23, 0, 0),
+            candidateTables: [table1, table2],
+            existingReservations: [earlierReservation],
+            requestedGameId: gameId,
+            candidateCopies: [copy]);
+        
+        Assert.True(result.IsSuccess);
+        Assert.Equal(copyId, result.Value.Copy!.Id);
+    }
+    
+    [Fact]
+    public void Allocate_SkipsInactiveTablesRetiredCopiesAndRejectsBelowMinPlayers()
+    {
+        var day = new DateTime(2026, 12, 12);
+        var game = new Game { Id = Guid.NewGuid(), Title = "Catan", MinPlayers = 3, MaxPlayers = 4, IsActive = true };
+        
+        var inactiveSmall = new Table { Id = Guid.NewGuid(), Name = "T1", Capacity = 4, IsActive = false };
+        var activeTable = new Table { Id = Guid.NewGuid(), Name = "T2", Capacity = 4, IsActive = true };
+        
+        var retiredCopy = new GameCopy { Id = Guid.NewGuid(), GameId = game.Id, InventoryCode = "C-01", Condition = GameCondition.New, Status = GameCopyStatus.Retired };
+        var activeCopy = new GameCopy { Id = Guid.NewGuid(), GameId = game.Id, InventoryCode = "C-02", Condition = GameCondition.Good, Status = GameCopyStatus.Available };
+        
+        // Below MinPlayers -> ValidationError
+        var tooFewPlayers = ReservationAllocator.Allocate(
+            partySize: 2,
+            startAt: day.AddHours(14),
+            endAt: day.AddHours(16),
+            openingTime: new TimeSpan(10, 0, 0),
+            closingTime: new TimeSpan(23, 0, 0),
+            candidateTables: [inactiveSmall, activeTable],
+            existingReservations: [],
+            requestedGameId: game.Id,
+            candidateCopies: [retiredCopy, activeCopy],
+            requestedGame: game);
+        
+        Assert.True(tooFewPlayers.IsFailure);
+        Assert.Equal(ErrorCodes.ValidationError, tooFewPlayers.ErrorCode);
+        
+        // Valid party size -> skips inactive table and retired copy
+        var valid = ReservationAllocator.Allocate(
+            partySize: 3,
+            startAt: day.AddHours(14),
+            endAt: day.AddHours(16),
+            openingTime: new TimeSpan(10, 0, 0),
+            closingTime: new TimeSpan(23, 0, 0),
+            candidateTables: [inactiveSmall, activeTable],
+            existingReservations: [],
+            requestedGameId: game.Id,
+            candidateCopies: [retiredCopy, activeCopy],
+            requestedGame: game);
+        
+        Assert.True(valid.IsSuccess);
+        Assert.Equal(activeTable.Id, valid.Value.Table.Id);
+        Assert.Equal(activeCopy.Id, valid.Value.Copy!.Id);
+    }
 }
