@@ -10,8 +10,8 @@
 
 <article class="game-detail" data-category="@Model.Category">
     <div class="game-detail__art">
+        <img src="@GameArt.For(Model.Title)" alt="@Model.Title" />
         <span class="game-detail__category">@Model.Category</span>
-        <span class="game-detail__glyph" aria-hidden="true">@Model.Title.Substring(0, 1)</span>
     </div>
 
     <div class="game-detail__info">
