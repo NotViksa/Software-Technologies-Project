@@ -25,21 +25,15 @@ public class InventoryService : IInventoryService
         DateTime endAtUtc,
         CancellationToken ct = default)
     {
-        // изтегляне на всички копия от базата в списък
-        var allCopies = await _db.GameCopies.ToListAsync(ct);
-        var validCopies = new List<GameCopy>();
+        // изтегляме от SQL Server само здравите копия на търсената игра
+        var validCopies = await _db.GameCopies
+            .AsNoTracking()
+            .Where(c => c.GameId == gameId
+                        && c.Status != GameCopyStatus.Damaged
+                        && c.Status != GameCopyStatus.Retired
+                        && c.Condition != GameCondition.Damaged)
+            .ToListAsync(ct);
 
-        // отделяне на само здравите копия на търсената игра
-        foreach (var copy in allCopies)
-        {
-            if (copy.GameId == gameId
-                && copy.Status != GameCopyStatus.Damaged
-                && copy.Status != GameCopyStatus.Retired
-                && copy.Condition != GameCondition.Damaged)
-            {
-                validCopies.Add(copy);
-            }
-        }
 
         if (validCopies.Count == 0)
         {
@@ -60,9 +54,19 @@ public class InventoryService : IInventoryService
             }
         }
 
-        // изтегляне на резервациите и връзките им с игри
-        var allReservationGames = await _db.ReservationGames.ToListAsync(ct);
-        var allReservations = await _db.Reservations.ToListAsync(ct);
+        // Изтегляме само записите за тази игра, които имат назначено копие
+        var allReservationGames = await _db.ReservationGames
+            .AsNoTracking()
+            .Where(rg => rg.GameId == gameId && rg.GameCopyId != null)
+            .ToListAsync(ct);
+
+        // Изтегляме само активните резервации (пропускаме отказаните и приключените)
+        var allReservations = await _db.Reservations
+            .AsNoTracking()
+            .Where(r => r.Status != ReservationStatus.Cancelled
+                        && r.Status != ReservationStatus.NoShow
+                        && r.Status != ReservationStatus.Completed)
+            .ToListAsync(ct);
 
         var requestedEndWithBuffer = endAtUtc.AddMinutes(BufferMinutes);
 
@@ -121,25 +125,21 @@ public class InventoryService : IInventoryService
     //  връща списък с всички екземпляри на дадена игра
     public async Task<IReadOnlyList<GameCopyDto>> GetCopiesByGameAsync(Guid gameId, CancellationToken ct = default)
     {
-        var allGames = await _db.Games.ToListAsync(ct);
-        var allCopies = await _db.GameCopies.ToListAsync(ct);
+        var game = await _db.Games
+            .AsNoTracking()
+            .FirstOrDefaultAsync(g => g.Id == gameId, ct);
 
-        string gameTitle = string.Empty;
-        foreach (var game in allGames)
-        {
-            if (game.Id == gameId)
-            {
-                gameTitle = game.Title;
-                break;
-            }
-        }
+        string gameTitle = game != null ? game.Title : string.Empty;
+
+        var copies = await _db.GameCopies
+            .AsNoTracking()
+            .Where(c => c.GameId == gameId)
+            .ToListAsync(ct);
 
         var result = new List<GameCopyDto>();
 
-        foreach (var copy in allCopies)
+        foreach (var copy in copies)
         {
-            if (copy.GameId == gameId)
-            {
                 result.Add(new GameCopyDto
                 {
                     Id = copy.Id,
@@ -149,7 +149,7 @@ public class InventoryService : IInventoryService
                     Condition = copy.Condition,
                     Status = copy.Status
                 });
-            }
+            
         }
 
         return result;
@@ -248,8 +248,14 @@ public class InventoryService : IInventoryService
 
         copy.MarkAsDamaged();
 
-        var allReservationGames = await _db.ReservationGames.ToListAsync(ct);
-        var allReservations = await _db.Reservations.ToListAsync(ct);
+        var allReservationGames = await _db.ReservationGames
+            .Where(rg => rg.GameCopyId == gameCopyId)
+            .ToListAsync(ct);
+
+        var allReservations = await _db.Reservations
+            .AsNoTracking()
+            .ToListAsync(ct);
+
         var affectedIds = new List<Guid>();
         DateTime now = DateTime.UtcNow;
 
@@ -300,19 +306,22 @@ public class InventoryService : IInventoryService
     //  проверка за закъснели заемания (над 15 минути след крайния час)
     public async Task<int> ProcessOverdueLoansAsync(DateTime currentTimeUtc, CancellationToken ct = default)
     {
-        var allLoans = await _db.Loans.ToListAsync(ct);
+        // Без .AsNoTracking(), защото променяме статуса на Overdue и запазваме в базата
+        var activeLoans = await _db.Loans
+            .Where(l => l.Status == LoanStatus.Active && l.ReturnedAt == null)
+            .ToListAsync(ct);
+
         int updatedCount = 0;
 
-        foreach (var loan in allLoans)
+        foreach (var loan in activeLoans)
         {
-            if (loan.Status == LoanStatus.Active && loan.ReturnedAt == null)
-            {
+            
                 if (loan.IsOverdue(currentTimeUtc))
                 {
                     loan.MarkAsOverdue(currentTimeUtc);
                     updatedCount++;
                 }
-            }
+            
         }
 
         if (updatedCount > 0)
@@ -340,7 +349,10 @@ public class InventoryService : IInventoryService
     // помощен метод за намиране на името на играта
     private async Task<string> GetGameTitleAsync(Guid gameId, CancellationToken ct)
     {
-        var game = await _db.Games.FirstOrDefaultAsync(g => g.Id == gameId, ct);
+        var game = await _db.Games
+            .AsNoTracking()
+            .FirstOrDefaultAsync(g => g.Id == gameId, ct);
+
         if (game != null)
         {
             return game.Title;
