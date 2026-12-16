@@ -1,0 +1,200 @@
+@model AvailabilityPageViewModel
+@{
+    ViewData["Title"] = "Маси и часове";
+    var dateText = Model.Date.ToString("yyyy-MM-dd");
+}
+
+@functions {
+    static string DurationLabel(int minutes) => minutes switch
+    {
+        60 => "1 час",
+        90 => "1,5 часа",
+        120 => "2 часа",
+        180 => "3 часа",
+        _ => "4 часа"
+    };
+}
+
+<section class="page-hero">
+    <img class="page-hero__media" src="~/images/reserve.jpg" alt="Настолна игра и кафе на маса" />
+    <div class="page-hero__shade" aria-hidden="true"></div>
+    <div class="page-hero__inner">
+        <h1>Маси и часове</h1>
+        <p>Работно време: <strong>@Model.OpeningText – @Model.ClosingText</strong></p>
+    </div>
+</section>
+
+<form method="get"
+      asp-controller="Reservations"
+      asp-action="Index"
+      class="filter-bar filter-bar--reserve">
+
+    <div class="field">
+        <label for="date">Дата</label>
+        <input id="date"
+               name="date"
+               type="date"
+               value="@dateText"
+               min="@Model.MinDateText"
+               max="@Model.MaxDateText"
+               required />
+    </div>
+
+    <div class="field">
+        <label for="time">Начало</label>
+        <input id="time"
+               name="time"
+               type="time"
+               value="@Model.TimeText"
+               min="@Model.OpeningText"
+               max="@Model.ClosingText"
+               step="1800"
+               required />
+    </div>
+
+    <div class="field">
+        <label for="duration">Продължителност</label>
+        <select id="duration" name="duration">
+            @foreach (var minutes in new[] { 60, 90, 120, 180, 240 })
+            {
+                <option value="@minutes" selected="@(minutes == Model.DurationMinutes)">@DurationLabel(minutes)</option>
+            }
+        </select>
+    </div>
+
+    <div class="field">
+        <label for="partySize">Гости</label>
+        <select id="partySize" name="partySize">
+            @for (var guests = 1; guests <= 12; guests++)
+            {
+                <option value="@guests" selected="@(guests == Model.PartySize)">@guests</option>
+            }
+        </select>
+    </div>
+
+    <div class="field">
+        <label for="gameId">Игра</label>
+        <select id="gameId" name="gameId">
+            <option value="">Без конкретна игра</option>
+            @foreach (var game in Model.Games)
+            {
+                <option value="@game.Id" selected="@(game.Id == Model.GameId)">@game.Title</option>
+            }
+        </select>
+    </div>
+
+    <button class="button button--primary" type="submit">Провери</button>
+</form>
+
+@if (Model.Error is not null)
+{
+    <div class="reserve-status reserve-status--error" role="alert">
+        @Model.Error
+    </div>
+}
+else if (Model.IsAvailable)
+{
+    <div class="reserve-status reserve-status--ok">
+        <div>
+            <strong>Свободно е.</strong>
+            @if (Model.RecommendedTableName is not null)
+            {
+                <span>Препоръчана маса: @Model.RecommendedTableName.</span>
+            }
+        </div>
+        <a class="button button--primary"
+           asp-controller="Reservations"
+           asp-action="Create"
+           asp-route-date="@dateText"
+           asp-route-time="@Model.TimeText"
+           asp-route-partySize="@Model.PartySize"
+           asp-route-duration="@Model.DurationMinutes"
+           asp-route-gameId="@Model.GameId">
+            Резервирай
+        </a>
+    </div>
+}
+else if (Model.FailureText is not null)
+{
+    <div class="reserve-status reserve-status--error" role="alert">
+        @Model.FailureText
+    </div>
+}
+
+@if (Model.Slots.Count > 0)
+{
+    <section class="reserve-block" aria-labelledby="slots-title">
+        <h2 id="slots-title">Свободни часове</h2>
+        <div class="slot-strip">
+            @foreach (var slot in Model.Slots)
+            {
+                <a class="slot @(slot.IsAvailable ? "slot--free" : "slot--busy") @(slot.Label == Model.TimeText ? "slot--active" : "")"
+                   asp-controller="Reservations"
+                   asp-action="Index"
+                   asp-route-date="@dateText"
+                   asp-route-time="@slot.Label"
+                   asp-route-partySize="@Model.PartySize"
+                   asp-route-duration="@Model.DurationMinutes"
+                   asp-route-gameId="@Model.GameId">
+                    @slot.Label
+                </a>
+            }
+        </div>
+    </section>
+}
+
+@if (Model.AvailableTables.Count > 0)
+{
+    <section class="reserve-block" aria-labelledby="tables-title">
+        <h2 id="tables-title">Свободни маси</h2>
+        <div class="table-grid">
+            @foreach (var table in Model.AvailableTables)
+            {
+                <a class="table-card"
+                   asp-controller="Reservations"
+                   asp-action="Create"
+                   asp-route-date="@dateText"
+                   asp-route-time="@Model.TimeText"
+                   asp-route-partySize="@Model.PartySize"
+                   asp-route-duration="@Model.DurationMinutes"
+                   asp-route-gameId="@Model.GameId"
+                   asp-route-tableId="@table.TableId">
+                    <h3>
+                        @table.TableName
+                        @if (table.TableId == Model.RecommendedTableId)
+                        {
+                            <span class="table-card__flag">Препоръчана</span>
+                        }
+                    </h3>
+                    <p>@table.ZoneName</p>
+                    <span class="table-card__capacity">до @table.Capacity души</span>
+                </a>
+            }
+        </div>
+    </section>
+}
+
+@if (Model.Zones.Count > 0)
+{
+    <section class="reserve-block" aria-labelledby="zones-title">
+        <h2 id="zones-title">Маси и зони</h2>
+        <div class="zone-grid">
+            @foreach (var zone in Model.Zones)
+            {
+                <article class="zone-card">
+                    <h3>@zone.Name</h3>
+                    @if (!string.IsNullOrWhiteSpace(zone.Description))
+                    {
+                        <p>@zone.Description</p>
+                    }
+                    <div class="zone-card__tables">
+                        @foreach (var table in zone.Tables)
+                        {
+                            <span class="zone-table">@table.Name · @table.Capacity</span>
+                        }
+                    </div>
+                </article>
+            }
+        </div>
+    </section>
+}

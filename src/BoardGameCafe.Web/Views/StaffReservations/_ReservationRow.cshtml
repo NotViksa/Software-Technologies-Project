@@ -1,0 +1,117 @@
+@model BoardGameCafe.Web.Domain.Entities.Reservation
+@using BoardGameCafe.Web.Domain.Enums
+
+@{
+    var reservation = Model;
+    var statusClass = reservation.Status switch
+    {
+        ReservationStatus.Pending => "staff-row--pending",
+        ReservationStatus.Confirmed => "staff-row--confirmed",
+        ReservationStatus.CheckedIn => "staff-row--checkedin",
+        ReservationStatus.InSession => "staff-row--insession",
+        ReservationStatus.Overdue => "staff-row--overdue",
+        ReservationStatus.Cancelled => "staff-row--cancelled",
+        ReservationStatus.NoShow => "staff-row--noshow",
+        _ => "staff-row--completed"
+    };
+    var hasActions = reservation.Status is ReservationStatus.Pending
+        or ReservationStatus.Confirmed
+        or ReservationStatus.CheckedIn
+        or ReservationStatus.InSession
+        or ReservationStatus.Overdue;
+    var games = string.Join(", ", reservation.Games.Select(g => g.Game.Title));
+    var notes = reservation.Notes?.Trim();
+}
+
+<article class="staff-row @statusClass @(hasActions ? "" : "staff-row--done")">
+    <div class="staff-row__when">
+        <span class="staff-row__date">@reservation.StartAt.ToString("dd.MM.yyyy")</span>
+        <strong class="staff-row__time">@reservation.StartAt.ToString("HH:mm")</strong>
+        <span class="staff-row__end">до @reservation.EndAt.ToString("HH:mm")</span>
+    </div>
+
+    <div class="staff-row__main">
+        <div class="staff-row__top">
+            <h3>@reservation.Customer.DisplayName</h3>
+            <span class="badge @ReservationStatusDisplay.BadgeClass(reservation.Status)">@ReservationStatusDisplay.Label(reservation.Status)</span>
+        </div>
+        <p class="staff-row__email">@reservation.Customer.Email</p>
+
+        <ul class="staff-facts">
+            <li>
+                <span>Маса</span>
+                <strong>@reservation.Table.Name</strong>
+            </li>
+            <li>
+                <span>Зона</span>
+                <strong>@reservation.Table.Zone.Name</strong>
+            </li>
+            <li>
+                <span>Гости</span>
+                <strong>@reservation.PartySize</strong>
+            </li>
+            <li>
+                <span>Игра</span>
+                <strong>@(string.IsNullOrWhiteSpace(games) ? "—" : games)</strong>
+            </li>
+        </ul>
+
+        @if (!string.IsNullOrWhiteSpace(notes))
+        {
+            <p class="staff-row__notes">@notes</p>
+        }
+    </div>
+
+    @if (hasActions)
+    {
+        <div class="staff-row__actions">
+            @switch (reservation.Status)
+            {
+                case ReservationStatus.Pending:
+                    <form method="post" asp-controller="StaffReservations" asp-action="ChangeStatus">
+                        <input type="hidden" name="id" value="@reservation.Id" />
+                        <input type="hidden" name="status" value="@ReservationStatus.Confirmed" />
+                        <button class="button button--confirm" type="submit">Потвърди</button>
+                    </form>
+                    <form method="post" asp-controller="StaffReservations" asp-action="ChangeStatus">
+                        <input type="hidden" name="id" value="@reservation.Id" />
+                        <input type="hidden" name="status" value="@ReservationStatus.Cancelled" />
+                        <button class="button button--danger" type="submit">Откажи</button>
+                    </form>
+                    break;
+                case ReservationStatus.Confirmed:
+                    <form method="post" asp-controller="StaffReservations" asp-action="ChangeStatus">
+                        <input type="hidden" name="id" value="@reservation.Id" />
+                        <input type="hidden" name="status" value="@ReservationStatus.CheckedIn" />
+                        <button class="button button--primary" type="submit">Настани</button>
+                    </form>
+                    <form method="post" asp-controller="StaffReservations" asp-action="ChangeStatus">
+                        <input type="hidden" name="id" value="@reservation.Id" />
+                        <input type="hidden" name="status" value="@ReservationStatus.NoShow" />
+                        <button class="button button--ghost" type="submit">Не се яви</button>
+                    </form>
+                    <form method="post" asp-controller="StaffReservations" asp-action="ChangeStatus">
+                        <input type="hidden" name="id" value="@reservation.Id" />
+                        <input type="hidden" name="status" value="@ReservationStatus.Cancelled" />
+                        <button class="button button--danger" type="submit">Отмени</button>
+                    </form>
+                    break;
+                case ReservationStatus.CheckedIn:
+                    <form method="post" asp-controller="StaffReservations" asp-action="ChangeStatus">
+                        <input type="hidden" name="id" value="@reservation.Id" />
+                        <input type="hidden" name="status" value="@ReservationStatus.InSession" />
+                        <button class="button button--primary" type="submit">Започни сесия</button>
+                    </form>
+                    break;
+                case ReservationStatus.InSession:
+                case ReservationStatus.Overdue:
+                    <form method="post" asp-controller="StaffReservations" asp-action="ChangeStatus">
+                        <input type="hidden" name="id" value="@reservation.Id" />
+                        <input type="hidden" name="status" value="@ReservationStatus.Completed" />
+                        <button class="button button--confirm" type="submit">Приключи</button>
+                    </form>
+                    break;
+            }
+        </div>
+    }
+</article>

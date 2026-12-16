@@ -9,9 +9,30 @@ on:
     branches:
       - main
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_VERSION: "10.0.x"
+  SQL_SA_PASSWORD: "Ci_Str0ng_Demo_Passw0rd_2026"
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: ${{ env.SQL_SA_PASSWORD }}
+        ports:
+          - 1433:1433
 
     steps:
       - name: Checkout
@@ -20,7 +41,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: ${{ env.DOTNET_VERSION }}
 
       - name: Restore
         run: dotnet restore BoardGameCafe.sln
@@ -28,5 +49,57 @@ jobs:
       - name: Build
         run: dotnet build BoardGameCafe.sln --no-restore -c Release
 
+      - name: Wait for SQL Server
+        env:
+          SQL_CONTAINER_ID: ${{ job.services.sqlserver.id }}
+        run: |
+          for attempt in $(seq 1 30); do
+            if docker exec "$SQL_CONTAINER_ID" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$SQL_SA_PASSWORD" -C -Q "SELECT 1" -b -o /dev/null 2>/dev/null \
+              || docker exec "$SQL_CONTAINER_ID" /opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P "$SQL_SA_PASSWORD" -C -Q "SELECT 1" -b -o /dev/null 2>/dev/null; then
+              echo "SQL Server is ready."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "SQL Server did not become ready in time." >&2
+          exit 1
+
       - name: Test
+        env:
+          TEST_SQLSERVER_CONNECTION_STRING: "Server=localhost,1433;Database=master;User Id=sa;Password=${{ env.SQL_SA_PASSWORD }};TrustServerCertificate=True;Encrypt=False"
         run: dotnet test BoardGameCafe.sln --no-build -c Release --verbosity normal
+
+  docker-smoke:
+    runs-on: ubuntu-latest
+    needs: build-and-test
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Prepare environment
+        run: printf 'SQL_SA_PASSWORD=%s\n' "$SQL_SA_PASSWORD" > .env
+
+      - name: Build and start stack
+        run: docker compose up -d --build
+
+      - name: Wait for health endpoint
+        run: |
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://localhost:8080/health; then
+              echo
+              echo "Health check passed."
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Health check did not pass in time." >&2
+          docker compose ps
+          docker compose logs --no-color
+          exit 1
+
+      - name: Stop stack
+        if: always()
+        run: docker compose down -v

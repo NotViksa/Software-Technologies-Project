@@ -1,0 +1,78 @@
+@model MyReservationsViewModel
+@{
+    ViewData["Title"] = "Моите резервирания";
+}
+
+<section class="catalogue-head" aria-labelledby="my-title">
+    <div>
+        <h1 id="my-title">Моите резервирания</h1>
+    </div>
+    <a class="button button--ghost"
+       asp-controller="Reservations"
+       asp-action="Index">
+        Нова резервация
+    </a>
+</section>
+
+@if (Model.Message is not null)
+{
+    <div class="reserve-status reserve-status--ok" role="status">@Model.Message</div>
+}
+
+@if (Model.Error is not null)
+{
+    <div class="reserve-status reserve-status--error" role="alert">@Model.Error</div>
+}
+
+@if (Model.Reservations.Count == 0)
+{
+    <div class="empty-state">
+        <p>Нямате резервации.</p>
+        <a class="text-link" asp-controller="Reservations" asp-action="Index">Изберете маса и час</a>
+    </div>
+}
+else
+{
+    <div class="reservation-list">
+        @foreach (var reservation in Model.Reservations)
+        {
+            <article class="reservation-card">
+                <div class="reservation-card__head">
+                    <div>
+                        <h2>@reservation.TableName</h2>
+                        <p class="reservation-card__meta">@reservation.ZoneName · @reservation.PartySize души</p>
+                    </div>
+                    <span class="badge @ReservationStatusDisplay.BadgeClass(reservation.Status)">
+                        @ReservationStatusDisplay.Label(reservation.Status)
+                    </span>
+                </div>
+
+                <p class="reservation-card__time">
+                    @reservation.StartAt.ToString("dd.MM.yyyy") ·
+                    @reservation.StartAt.ToString("HH:mm") – @reservation.EndAt.ToString("HH:mm")
+                </p>
+
+                @if (!string.IsNullOrWhiteSpace(reservation.GameTitle))
+                {
+                    <p><strong>Игра:</strong> @reservation.GameTitle</p>
+                }
+
+                @if (!string.IsNullOrWhiteSpace(reservation.Notes))
+                {
+                    <p class="reservation-card__notes">@reservation.Notes</p>
+                }
+
+                @if (reservation.CanCancel)
+                {
+                    <form method="post"
+                          asp-controller="Reservations"
+                          asp-action="Cancel"
+                          class="reservation-card__action">
+                        <input type="hidden" name="id" value="@reservation.Id" />
+                        <button class="button button--ghost" type="submit">Отмени</button>
+                    </form>
+                }
+            </article>
+        }
+    </div>
+}

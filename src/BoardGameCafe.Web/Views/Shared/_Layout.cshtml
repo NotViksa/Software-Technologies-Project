@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 
     <link
-        href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=Instrument+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap"
+        href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600;700&family=Onest:wght@400;500;600;700&display=swap"
         rel="stylesheet" />
 
     <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
@@ -77,6 +77,21 @@
                     Каталог
                 </a>
 
+                <a class="site-nav__link"
+                   asp-controller="Reservations"
+                   asp-action="Index">
+                    Маси и часове
+                </a>
+
+                @if (User.Identity?.IsAuthenticated == true)
+                {
+                    <a class="site-nav__link"
+                       asp-controller="Reservations"
+                       asp-action="My">
+                        Моите резервирания
+                    </a>
+                }
+
                 @if (User.IsInRole(Roles.Employee) ||
                      User.IsInRole(Roles.Manager))
                 {
@@ -122,7 +137,7 @@
 
         <div class="site-footer__inner">
 
-            <div class="site-footer__brand">
+            <div>
 
                 <span class="brand__word brand__word--footer">
                     Meeple<em>House</em>
@@ -156,6 +171,11 @@
                 <a asp-controller="Games"
                    asp-action="Index">
                     Каталог
+                </a>
+
+                <a asp-controller="Reservations"
+                   asp-action="Index">
+                    Маси и часове
                 </a>
 
                 @if (User.IsInRole(Roles.Employee) ||

@@ -2,65 +2,85 @@
 @{
     ViewData["Title"] = "Табло";
     var today = DateTime.Now.ToString("dddd, d MMMM", System.Globalization.CultureInfo.GetCultureInfo("bg-BG"));
+    var isManager = User.IsInRole(Roles.Manager);
 }
 
 <section class="dashboard">
     <header class="dashboard-head">
-        <h1>Табло</h1>
-        <p class="dashboard-date">@today</p>
+        <div>
+            <p class="dashboard-kicker">@today</p>
+            <h1>Табло</h1>
+        </div>
+        <div class="dashboard-actions">
+            <a class="button button--ghost"
+               asp-controller="StaffReservations"
+               asp-action="Index">
+                Резервации
+            </a>
+            @if (isManager)
+            {
+                <a class="button button--primary"
+                   asp-controller="Admin"
+                   asp-action="Index">
+                    Администрация
+                </a>
+            }
+        </div>
     </header>
 
     <section class="dashboard-group" aria-labelledby="today-title">
         <h2 id="today-title">Днес</h2>
-        <div class="stats-grid">
-            <article class="stat-tile stat-tile--tomato">
-                <span class="stat-tile__value">@Model.TodayReservations</span>
-                <span class="stat-tile__name">Резервации</span>
+        <div class="dash-today">
+            <article class="dash-card">
+                <span class="dash-card__value">@Model.TodayReservations</span>
+                <span class="dash-card__name">Резервации</span>
             </article>
-            <article class="stat-tile stat-tile--mustard">
-                <span class="stat-tile__value">@Model.PendingReservations</span>
-                <span class="stat-tile__name">Чакащи</span>
+            <article class="dash-card dash-card--yellow">
+                <span class="dash-card__value">@Model.PendingReservations</span>
+                <span class="dash-card__name">Чакащи</span>
             </article>
-            <article class="stat-tile stat-tile--teal">
-                <span class="stat-tile__value">@Model.ActiveSessions</span>
-                <span class="stat-tile__name">Сесии</span>
-            </article>
-        </div>
-    </section>
-
-    <section class="dashboard-group" aria-labelledby="inventory-title">
-        <h2 id="inventory-title">Инвентар</h2>
-        <div class="stats-grid">
-            <article class="stat-tile stat-tile--teal">
-                <span class="stat-tile__value">@Model.AvailableCopies</span>
-                <span class="stat-tile__name">Свободни копия</span>
-            </article>
-            <article class="stat-tile stat-tile--tomato">
-                <span class="stat-tile__value">@Model.DamagedCopies</span>
-                <span class="stat-tile__name">Повредени</span>
-            </article>
-            <article class="stat-tile stat-tile--mustard">
-                <span class="stat-tile__value">@Model.OverdueLoans</span>
-                <span class="stat-tile__name">Закъснели</span>
+            <article class="dash-card dash-card--green">
+                <span class="dash-card__value">@Model.ActiveSessions</span>
+                <span class="dash-card__name">Активни сесии</span>
             </article>
         </div>
     </section>
 
-    <section class="dashboard-group" aria-labelledby="cafe-title">
-        <h2 id="cafe-title">Кафене</h2>
-        <div class="stats-grid">
-            <article class="stat-tile stat-tile--mustard">
-                <span class="stat-tile__value">@Model.Games</span>
-                <span class="stat-tile__name">Игри</span>
-            </article>
-            <article class="stat-tile stat-tile--teal">
-                <span class="stat-tile__value">@Model.Tables</span>
-                <span class="stat-tile__name">Маси</span>
-            </article>
-            <article class="stat-tile stat-tile--tomato">
-                <span class="stat-tile__value">@Model.Zones</span>
-                <span class="stat-tile__name">Зони</span>
-            </article>
-        </div>
-    </section>
+    <div class="dash-pair">
+        <section class="dash-panel" aria-labelledby="inventory-title">
+            <h2 id="inventory-title">Инвентар</h2>
+            <dl class="dash-list">
+                <div class="dash-item dash-item--green">
+                    <dt>Свободни копия</dt>
+                    <dd>@Model.AvailableCopies</dd>
+                </div>
+                <div class="dash-item dash-item--red">
+                    <dt>Повредени</dt>
+                    <dd>@Model.DamagedCopies</dd>
+                </div>
+                <div class="dash-item dash-item--orange">
+                    <dt>Закъснели</dt>
+                    <dd>@Model.OverdueLoans</dd>
+                </div>
+            </dl>
+        </section>
+
+        <section class="dash-panel" aria-labelledby="cafe-title">
+            <h2 id="cafe-title">Кафене</h2>
+            <dl class="dash-list">
+                <div class="dash-item dash-item--blue">
+                    <dt>Игри</dt>
+                    <dd>@Model.Games</dd>
+                </div>
+                <div class="dash-item dash-item--pink">
+                    <dt>Маси</dt>
+                    <dd>@Model.Tables</dd>
+                </div>
+                <div class="dash-item dash-item--green">
+                    <dt>Зони</dt>
+                    <dd>@Model.Zones</dd>
+                </div>
+            </dl>
+        </section>
+    </div>
 </section>

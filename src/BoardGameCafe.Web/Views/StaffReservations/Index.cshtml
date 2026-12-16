@@ -1,136 +1,118 @@
-
 @model List<BoardGameCafe.Web.Domain.Entities.Reservation>
 @using BoardGameCafe.Web.Domain.Enums
-
 @{
     ViewData["Title"] = "Управление на резервациите";
+
+    var pending = Model
+        .Where(x => x.Status == ReservationStatus.Pending)
+        .OrderBy(x => x.StartAt)
+        .ToList();
+    var active = Model
+        .Where(x => x.Status is ReservationStatus.Confirmed
+            or ReservationStatus.CheckedIn
+            or ReservationStatus.InSession
+            or ReservationStatus.Overdue)
+        .OrderBy(x => x.StartAt)
+        .ToList();
+    var history = Model
+        .Where(x => x.Status is ReservationStatus.Completed
+            or ReservationStatus.Cancelled
+            or ReservationStatus.NoShow)
+        .OrderByDescending(x => x.StartAt)
+        .ToList();
+    var todayCount = pending.Concat(active).Count(x => x.StartAt.Date == DateTime.Today);
 }
 
-<div class="container py-4">
+<div class="staff-page">
 
-    <h1>УПРАВЛЕНИЕ НА РЕЗЕРВАЦИИТЕ</h1>
-
-    <p>Преглед на резервациите от персонала.</p>
-
-    <a asp-controller="Dashboard"
-       asp-action="Index"
-       class="btn btn-outline-dark mb-4">
-        Назад към таблото
-    </a>
-
-    <div class="row g-4 mb-4">
-
-        <div class="col-md-4">
-            <div class="card p-4 h-100">
-                <h3>@Model.Count</h3>
-                <p>Общо резервации</p>
-            </div>
+    <section class="staff-head">
+        <div>
+            <p class="staff-kicker">Персонал</p>
+            <h1>Резервации</h1>
         </div>
+        <a class="button button--ghost"
+           asp-controller="Dashboard"
+           asp-action="Index">
+            Към таблото
+        </a>
+    </section>
 
-        <div class="col-md-4">
-            <div class="card p-4 h-100">
-                <h3>
-                    @Model.Count(x => x.Status == ReservationStatus.Pending)
-                </h3>
-                <p>Очакват потвърждение</p>
-            </div>
-        </div>
+    @if (ViewData["StaffReservationMessage"] is string message && !string.IsNullOrWhiteSpace(message))
+    {
+        <div class="reserve-status reserve-status--ok" role="status">@message</div>
+    }
 
-        <div class="col-md-4">
-            <div class="card p-4 h-100">
-                <h3>
-                    @Model.Count(x => x.Status == ReservationStatus.Confirmed)
-                </h3>
-                <p>Потвърдени резервации</p>
-            </div>
-        </div>
+    @if (ViewData["StaffReservationError"] is string error && !string.IsNullOrWhiteSpace(error))
+    {
+        <div class="reserve-status reserve-status--error" role="alert">@error</div>
+    }
 
-    </div>
+    <section class="staff-stats" aria-label="Обобщение">
+        <article class="staff-stat staff-stat--pending">
+            <span class="staff-stat__label">Чакащи</span>
+            <strong>@pending.Count</strong>
+        </article>
+        <article class="staff-stat staff-stat--today">
+            <span class="staff-stat__label">Днес</span>
+            <strong>@todayCount</strong>
+        </article>
+        <article class="staff-stat">
+            <span class="staff-stat__label">Всички</span>
+            <strong>@Model.Count</strong>
+        </article>
+    </section>
 
     @if (Model.Count == 0)
     {
-        <div class="card p-4">
-            <h4>Няма резервации.</h4>
-            <p>Новите резервации ще се появяват тук.</p>
+        <div class="empty-state">
+            <p>Няма резервации.</p>
         </div>
     }
-    else
+
+    @if (pending.Count > 0)
     {
-        <div class="row g-4">
-
-            @foreach (var reservation in Model)
+        <section class="staff-section staff-section--pending" aria-labelledby="staff-pending-title">
+            <div class="staff-section__head">
+                <h2 id="staff-pending-title">Чакащи потвърждение</h2>
+                <span class="staff-section__count">@pending.Count</span>
+            </div>
+            @foreach (var reservation in pending)
             {
-                <div class="col-md-6">
-
-                    <div class="card p-4 h-100">
-
-                        <h3>@reservation.Customer.DisplayName</h3>
-
-                        <p>@reservation.Customer.Email</p>
-
-                        <hr />
-
-                        <p>
-                            <strong>Маса:</strong>
-                            @reservation.Table.Name
-                        </p>
-
-                        <p>
-                            <strong>Зона:</strong>
-                            @reservation.Table.Zone.Name
-                        </p>
-
-                        <p>
-                            <strong>Начало:</strong>
-                            @reservation.StartAt.ToString("dd.MM.yyyy HH:mm")
-                        </p>
-
-                        <p>
-                            <strong>Край:</strong>
-                            @reservation.EndAt.ToString("dd.MM.yyyy HH:mm")
-                        </p>
-
-                        <p>
-                            <strong>Брой гости:</strong>
-                            @reservation.PartySize
-                        </p>
-
-                        <p>
-                            <strong>Бележки:</strong>
-                            @reservation.Notes
-                        </p>
-
-                        @if (reservation.Status == ReservationStatus.Pending)
-                        {
-                            <div class="alert alert-warning">
-                                Очаква потвърждение
-                            </div>
-                        }
-                        else if (reservation.Status == ReservationStatus.Confirmed)
-                        {
-                            <div class="alert alert-success">
-                                Потвърдена
-                            </div>
-                        }
-                        else if (reservation.Status == ReservationStatus.Cancelled)
-                        {
-                            <div class="alert alert-danger">
-                                Отменена
-                            </div>
-                        }
-                        else
-                        {
-                            <div class="alert alert-secondary">
-                                @reservation.Status
-                            </div>
-                        }
-
-                    </div>
-
-                </div>
+                <partial name="_ReservationRow" model="reservation" />
             }
+        </section>
+    }
 
-        </div>
+    @if (active.Count > 0)
+    {
+        <section class="staff-section staff-section--active" aria-labelledby="staff-active-title">
+            <div class="staff-section__head">
+                <h2 id="staff-active-title">Активни</h2>
+                <span class="staff-section__count">@active.Count</span>
+            </div>
+            @foreach (var reservation in active)
+            {
+                <partial name="_ReservationRow" model="reservation" />
+            }
+        </section>
+    }
+
+    @if (history.Count > 0)
+    {
+        <details class="staff-history" open="@(pending.Count == 0 && active.Count == 0)">
+            <summary>
+                <span class="staff-history__title">
+                    История
+                    <span class="staff-section__count">@history.Count</span>
+                </span>
+            </summary>
+            <div class="staff-history__list">
+                @foreach (var reservation in history)
+                {
+                    <partial name="_ReservationRow" model="reservation" />
+                }
+            </div>
+        </details>
     }
 
 </div>

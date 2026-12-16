@@ -21,6 +21,12 @@ public class SqlServerBookingTestFixture : IAsyncLifetime
         var serverBaseConnectionString = await ResolveReachableServerAsync();
         if (serverBaseConnectionString is null)
         {
+            if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("TEST_SQLSERVER_CONNECTION_STRING")))
+            {
+                throw new InvalidOperationException(
+                    "TEST_SQLSERVER_CONNECTION_STRING is set, but the SQL Server instance is not reachable.");
+            }
+
             if (string.Equals(Environment.GetEnvironmentVariable("CI"), "true", StringComparison.OrdinalIgnoreCase))
             {
                 return;

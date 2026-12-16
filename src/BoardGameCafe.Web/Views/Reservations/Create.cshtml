@@ -1,0 +1,102 @@
+@model ReservationFormViewModel
+@{
+    ViewData["Title"] = "Нова резервация";
+    var dateText = Model.Date.ToString("yyyy-MM-dd");
+}
+
+<section class="catalogue-head" aria-labelledby="create-title">
+    <div>
+        <h1 id="create-title">Нова резервация</h1>
+    </div>
+</section>
+
+<div class="reserve-layout">
+
+    <section class="reserve-panel" aria-labelledby="summary-title">
+        <h2 id="summary-title">Данни</h2>
+        <dl class="reserve-summary">
+            <div>
+                <dt>Дата</dt>
+                <dd>@Model.Date.ToString("dd.MM.yyyy")</dd>
+            </div>
+            <div>
+                <dt>Час</dt>
+                <dd>@Model.TimeText – @Model.EndAt.ToString("HH:mm")</dd>
+            </div>
+            <div>
+                <dt>Продължителност</dt>
+                <dd>@Model.DurationMinutes мин.</dd>
+            </div>
+            <div>
+                <dt>Гости</dt>
+                <dd>@Model.PartySize</dd>
+            </div>
+            <div>
+                <dt>Игра</dt>
+                <dd>@(Model.GameTitle ?? "Без конкретна игра")</dd>
+            </div>
+        </dl>
+    </section>
+
+    <form method="post"
+          asp-controller="Reservations"
+          asp-action="Confirm"
+          class="reserve-panel reserve-form">
+
+        <input type="hidden" name="Date" value="@dateText" />
+        <input type="hidden" name="Time" value="@Model.TimeText" />
+        <input type="hidden" name="Duration" value="@Model.DurationMinutes" />
+        <input type="hidden" name="PartySize" value="@Model.PartySize" />
+        @if (Model.GameId.HasValue)
+        {
+            <input type="hidden" name="GameId" value="@Model.GameId" />
+        }
+
+        <h2>Маса</h2>
+
+        <div class="table-picker" role="radiogroup" aria-label="Избор на маса">
+            @foreach (var table in Model.AvailableTables)
+            {
+                <label class="table-option">
+                    <input type="radio"
+                           name="TableId"
+                           value="@table.TableId"
+                           checked="@(table.TableId == Model.SelectedTableId)"
+                           required />
+                    <span class="table-option__body">
+                        <span class="table-option__name">
+                            @table.TableName
+                            @if (table.TableId == Model.RecommendedTableId)
+                            {
+                                <span class="table-card__flag">Препоръчана</span>
+                            }
+                        </span>
+                        <span class="table-option__meta">@table.ZoneName · до @table.Capacity души</span>
+                    </span>
+                </label>
+            }
+        </div>
+
+        <h2>Бележки</h2>
+
+        <div class="field">
+            <label for="notes">Бележки към резервацията</label>
+            <textarea id="notes" name="Notes" rows="4" maxlength="500"></textarea>
+        </div>
+
+        <div class="reserve-actions">
+            <button class="button button--primary" type="submit">Потвърди резервацията</button>
+            <a class="text-link"
+               asp-controller="Reservations"
+               asp-action="Index"
+               asp-route-date="@dateText"
+               asp-route-time="@Model.TimeText"
+               asp-route-partySize="@Model.PartySize"
+               asp-route-duration="@Model.DurationMinutes"
+               asp-route-gameId="@Model.GameId">
+                Назад към търсенето
+            </a>
+        </div>
+    </form>
+
+</div>

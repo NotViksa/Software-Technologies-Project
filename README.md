@@ -16,6 +16,16 @@ The project is a modular monolith built with ASP.NET Core MVC. It has four layer
 
 The base provides shared entities and infrastructure for modules 2-5. Services, DTOs and domain rules for those modules belong to the responsible member.
 
+## Modules
+
+| Module | Capability |
+| --- | --- |
+| Public site and catalogue | Home page, game catalogue with search and category filters, game details with copy availability |
+| Availability and booking | Slot search by date, party size and duration, automatic table allocation, customer reservations and cancellation |
+| Inventory | Game copies, loans and returns, damage tracking |
+| Identity and administration | Registration and login, roles, café/zone/table administration, staff confirmation and audit trail |
+| Email notifications | Planned: outbox and Brevo delivery |
+
 ## Technology
 
 - .NET 10 LTS, C#
@@ -25,6 +35,8 @@ The base provides shared entities and infrastructure for modules 2-5. Services, 
 - Bootstrap 5
 - xUnit
 - Docker Compose and GitHub Actions
+
+Photography is from [Pexels](https://www.pexels.com) under the Pexels license; see `src/BoardGameCafe.Web/wwwroot/images/CREDITS.md`.
 
 ## Repository structure
 
@@ -48,14 +60,17 @@ Requirements: .NET 10 SDK and SQL Server LocalDB or SQL Server Express.
 dotnet tool restore
 dotnet restore
 dotnet build BoardGameCafe.sln
+dotnet test BoardGameCafe.sln
 dotnet run --project src/BoardGameCafe.Web
 ```
 
-The default connection string uses LocalDB. Change `ConnectionStrings:DefaultConnection` in `appsettings.json` if needed.
+The default connection string uses LocalDB. Change `ConnectionStrings:DefaultConnection` in `appsettings.json` if needed. Integration tests use SQL Server when `TEST_SQLSERVER_CONNECTION_STRING` is set.
 
 The application applies migrations and seeds demo data at startup. Local health check: `http://localhost:5093/health` (see `Properties/launchSettings.json` for the exact port).
 
 ## Docker
+
+Docker Desktop with the WSL 2 backend and Linux containers is required on Windows.
 
 ```powershell
 Copy-Item .env.example .env
@@ -74,6 +89,24 @@ Open `http://localhost:8080`. Health check: `http://localhost:8080/health`.
 | Employee | employee@boardgamecafe.local | Passw0rd! |
 | Customer | customer@boardgamecafe.local | Passw0rd! |
 
+## Customer reservation flow
+
+1. Open `Маси и часове` (`/Reservations`) and choose date, start time, duration, party size and an optional game.
+2. `Провери` returns free slots, available tables and a recommended table.
+3. `Резервирай` opens the summary; anonymous visitors are sent to login and returned to the search.
+4. The customer adds optional notes and confirms. The booking service allocates a table and creates a pending reservation.
+5. `Моите резервирания` lists the customer's bookings with status and a cancel action while the reservation is still active.
+6. Staff confirm, check in and close reservations from the staff panel.
+
+## Demo walkthrough
+
+1. `docker compose up --build`, then open `http://localhost:8080`.
+2. Browse the home page, catalogue filters and a game detail page.
+3. Search availability without signing in; `Резервирай` prompts for login.
+4. Sign in as the customer, create a reservation, open `Моите резервирания` and cancel it.
+5. Sign in as the employee and confirm or check in reservations from the staff panel.
+6. Sign in as the manager and review the dashboard and administration pages.
+
 ## Database and migrations
 
 ```powershell
@@ -88,7 +121,8 @@ Only one member should add a migration at a time to avoid merge conflicts.
 - `main` is protected and always buildable.
 - Work happens on `feature/<short-description>` branches.
 - Every change goes through a pull request and at least one review.
-- CI restores, builds and tests the solution on every push and pull request.
+- CI runs `build-and-test` on every push and pull request: restore, release build, SQL Server 2022 service and all tests.
+- CI runs `docker-smoke` on pull requests and `main`: builds the Compose stack and waits for `/health`.
 - A task is complete when it has code, tests, review and short documentation.
 
 ## Google and Facebook login
