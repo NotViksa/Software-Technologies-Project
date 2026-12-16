@@ -138,4 +138,35 @@ public partial class BookingService : IBookingService
             return Result.Failure(ErrorCodes.ReservationConflict, "The reservation was modified by another request. Please refresh and try again.");
         }
     }
+    
+    public async Task<int> ProcessExpirationsAsync(DateTime currentTime, CancellationToken ct)
+    {
+        var noShowCutoff = currentTime.AddMinutes(-ReservationStateMachine.NoShowGracePeriodMinutes);
+        
+        var candidates = await _dbContext.Reservations
+            .Where(r =>
+                (r.Status == ReservationStatus.Confirmed && r.StartAt <= noShowCutoff) ||
+                (r.Status == ReservationStatus.InSession && r.EndAt < currentTime))
+            .ToListAsync(ct);
+        
+        var updatedCount = 0;
+        foreach (var reservation in candidates)
+        {
+            var nextStatus = ReservationStateMachine.EvaluateAutomaticTransition(reservation, currentTime);
+            if (!nextStatus.HasValue || !ReservationStateMachine.CanTransition(reservation.Status, nextStatus.Value, isStaff: true))
+            {
+                continue;
+            }
+            
+            reservation.Status = nextStatus.Value;
+            updatedCount++;
+        }
+        
+        if (updatedCount > 0)
+        {
+            await _dbContext.SaveChangesAsync(ct);
+        }
+        
+        return updatedCount;
+    }
 }

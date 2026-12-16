@@ -37,4 +37,45 @@ public class ReservationStateMachineTests
         Assert.True(result.IsFailure);
         Assert.Equal(ErrorCodes.InvalidStateTransition, result.ErrorCode);
     }
+    
+    [Theory]
+    [InlineData(14, false)]
+    [InlineData(15, true)]
+    [InlineData(30, true)]
+    public void ShouldMarkNoShow_ConfirmedReservation_Respects15MinuteGracePeriod(int minutesPastStart, bool expected)
+    {
+        var startAt = new DateTime(2026, 12, 10, 14, 0, 0);
+        var currentTime = startAt.AddMinutes(minutesPastStart);
+        
+        var result = ReservationStateMachine.ShouldMarkNoShow(ReservationStatus.Confirmed, startAt, currentTime);
+        
+        Assert.Equal(expected, result);
+    }
+    
+    [Theory]
+    [InlineData(ReservationStatus.Pending)]
+    [InlineData(ReservationStatus.CheckedIn)]
+    [InlineData(ReservationStatus.InSession)]
+    [InlineData(ReservationStatus.Cancelled)]
+    public void ShouldMarkNoShow_NonConfirmedStatus_ReturnsFalse(ReservationStatus status)
+    {
+        var startAt = new DateTime(2026, 12, 10, 14, 0, 0);
+        var result = ReservationStateMachine.ShouldMarkNoShow(status, startAt, startAt.AddHours(1));
+        
+        Assert.False(result);
+    }
+    
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    [InlineData(45, true)]
+    public void ShouldMarkOverdue_InSessionReservation_TriggersStrictlyAfterEndAt(int minutesPastEnd, bool expected)
+    {
+        var endAt = new DateTime(2026, 12, 10, 16, 0, 0);
+        var currentTime = endAt.AddMinutes(minutesPastEnd);
+        
+        var result = ReservationStateMachine.ShouldMarkOverdue(ReservationStatus.InSession, endAt, currentTime);
+        
+        Assert.Equal(expected, result);
+    }
 }
