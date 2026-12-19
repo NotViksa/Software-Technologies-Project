@@ -8,5 +8,6 @@
 **/*.suo
 .git
 .gitignore
+docs
 README.md
 .env
