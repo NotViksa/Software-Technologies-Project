@@ -67,9 +67,10 @@ public class ReservationStateMachineTests
     
     [Theory]
     [InlineData(0, false)]
-    [InlineData(1, true)]
+    [InlineData(15, false)]
+    [InlineData(16, true)]
     [InlineData(45, true)]
-    public void ShouldMarkOverdue_InSessionReservation_TriggersStrictlyAfterEndAt(int minutesPastEnd, bool expected)
+    public void ShouldMarkOverdue_InSessionReservation_Respects15MinuteGracePeriod(int minutesPastEnd, bool expected)
     {
         var endAt = new DateTime(2026, 12, 10, 16, 0, 0);
         var currentTime = endAt.AddMinutes(minutesPastEnd);

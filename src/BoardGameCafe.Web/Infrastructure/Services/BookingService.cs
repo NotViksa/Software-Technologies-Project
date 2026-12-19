@@ -125,8 +125,19 @@ public partial class BookingService : IBookingService
             return transition;
         }
         
+        var previousStatus = reservation.Status;
         reservation.Status = newStatus;
         SyncSessionLifecycle(newStatus, reservation);
+        
+        _dbContext.AuditLogs.Add(new AuditLog
+        {
+            UserId = _currentUser.UserId.Value,
+            UserEmail = _currentUser.DisplayName ?? string.Empty,
+            Action = $"Reservation.{newStatus}",
+            EntityName = nameof(Reservation),
+            Details = $"Reservation {reservation.Id} status changed from {previousStatus} to {newStatus}.",
+            CreatedAt = DateTime.UtcNow
+        });
         
         try
         {
@@ -142,11 +153,12 @@ public partial class BookingService : IBookingService
     public async Task<int> ProcessExpirationsAsync(DateTime currentTime, CancellationToken ct)
     {
         var noShowCutoff = currentTime.AddMinutes(-ReservationStateMachine.NoShowGracePeriodMinutes);
+        var overdueCutoff = currentTime.AddMinutes(-ReservationStateMachine.OverdueGracePeriodMinutes);
         
         var candidates = await _dbContext.Reservations
             .Where(r =>
                 (r.Status == ReservationStatus.Confirmed && r.StartAt <= noShowCutoff) ||
-                (r.Status == ReservationStatus.InSession && r.EndAt < currentTime))
+                (r.Status == ReservationStatus.InSession && r.EndAt < overdueCutoff))
             .ToListAsync(ct);
         
         var updatedCount = 0;
@@ -158,7 +170,19 @@ public partial class BookingService : IBookingService
                 continue;
             }
             
+            var previousStatus = reservation.Status;
             reservation.Status = nextStatus.Value;
+            
+            _dbContext.AuditLogs.Add(new AuditLog
+            {
+                UserId = _currentUser.UserId ?? Guid.Empty,
+                UserEmail = _currentUser.DisplayName ?? "system",
+                Action = $"Reservation.Auto{nextStatus.Value}",
+                EntityName = nameof(Reservation),
+                Details = $"Reservation {reservation.Id} automatically changed from {previousStatus} to {nextStatus.Value} at {currentTime:O}.",
+                CreatedAt = DateTime.UtcNow
+            });
+            
             updatedCount++;
         }
         
