@@ -470,4 +470,132 @@ public class ReservationAllocatorTests
         Assert.Equal(activeTable.Id, valid.Value.Table.Id);
         Assert.Equal(activeCopy.Id, valid.Value.Copy!.Id);
     }
+    
+    [Theory]
+    [InlineData(ReservationStatus.Pending)]
+    [InlineData(ReservationStatus.Confirmed)]
+    [InlineData(ReservationStatus.CheckedIn)]
+    [InlineData(ReservationStatus.InSession)]
+    [InlineData(ReservationStatus.Overdue)]
+    public void Allocate_BlockingReservationStatuses_BlockTable(ReservationStatus blockingStatus)
+    {
+        var table = new Table { Id = Guid.NewGuid(), Name = "T1", Capacity = 4, IsActive = true };
+        var existing = new Reservation
+        {
+            TableId = table.Id,
+            StartAt = BaseDate.AddHours(14),
+            EndAt = BaseDate.AddHours(16),
+            PartySize = 4,
+            Status = blockingStatus
+        };
+        
+        var result = ReservationAllocator.Allocate(
+            partySize: 4,
+            startAt: BaseDate.AddHours(15),
+            endAt: BaseDate.AddHours(17),
+            openingTime: OpenTime,
+            closingTime: CloseTime,
+            candidateTables: [table],
+            existingReservations: [existing]);
+        
+        Assert.True(result.IsFailure);
+        Assert.Equal(ErrorCodes.ReservationConflict, result.ErrorCode);
+    }
+    
+    [Fact]
+    public void Allocate_MultiDayOvernightInterval_ReturnsValidationError()
+    {
+        var tables = CreateSampleTables();
+        
+        var result = ReservationAllocator.Allocate(
+            partySize: 4,
+            startAt: BaseDate.AddHours(22),
+            endAt: BaseDate.AddDays(1).AddHours(1),
+            openingTime: OpenTime,
+            closingTime: CloseTime,
+            candidateTables: tables,
+            existingReservations: []);
+        
+        Assert.True(result.IsFailure);
+        Assert.Equal(ErrorCodes.ValidationError, result.ErrorCode);
+    }
+    
+    [Fact]
+    public void Allocate_SameConditionCopies_PrefersLessBookedCopyToday()
+    {
+        var tables = CreateSampleTables();
+        var gameId = Guid.NewGuid();
+        
+        var busyEarlierCopy = new GameCopy
+        {
+            Id = Guid.NewGuid(),
+            GameId = gameId,
+            InventoryCode = "CATAN-01",
+            Condition = GameCondition.Good,
+            Status = GameCopyStatus.Available
+        };
+        
+        var unusedCopy = new GameCopy
+        {
+            Id = Guid.NewGuid(),
+            GameId = gameId,
+            InventoryCode = "CATAN-02",
+            Condition = GameCondition.Good,
+            Status = GameCopyStatus.Available
+        };
+        
+        // CATAN-01 was already used earlier in the day (10:00 - 12:00), free by 14:00
+        var earlierBooking = new Reservation
+        {
+            TableId = tables.First(t => t.Name == "T1-Large").Id,
+            StartAt = BaseDate.AddHours(10),
+            EndAt = BaseDate.AddHours(12),
+            Status = ReservationStatus.Confirmed,
+            Games = [new ReservationGame { GameId = gameId, GameCopyId = busyEarlierCopy.Id, IsCopyGuaranteed = true }]
+        };
+        
+        var result = ReservationAllocator.Allocate(
+            partySize: 4,
+            startAt: BaseDate.AddHours(14),
+            endAt: BaseDate.AddHours(16),
+            openingTime: OpenTime,
+            closingTime: CloseTime,
+            candidateTables: tables,
+            existingReservations: [earlierBooking],
+            requestedGameId: gameId,
+            candidateCopies: [busyEarlierCopy, unusedCopy]);
+        
+        Assert.True(result.IsSuccess);
+        Assert.Equal(unusedCopy.Id, result.Value.Copy!.Id);
+    }
+    
+    [Fact]
+    public void Allocate_InactiveRequestedGame_ReturnsValidationError()
+    {
+        var tables = CreateSampleTables();
+        var inactiveGame = new Game
+        {
+            Id = Guid.NewGuid(),
+            Title = "Archived Game",
+            MinPlayers = 2,
+            MaxPlayers = 4,
+            DurationMinutes = 60,
+            IsActive = false
+        };
+        
+        var result = ReservationAllocator.Allocate(
+            partySize: 3,
+            startAt: BaseDate.AddHours(14),
+            endAt: BaseDate.AddHours(16),
+            openingTime: OpenTime,
+            closingTime: CloseTime,
+            candidateTables: tables,
+            existingReservations: [],
+            requestedGameId: inactiveGame.Id,
+            candidateCopies: [],
+            requestedGame: inactiveGame);
+        
+        Assert.True(result.IsFailure);
+        Assert.Equal(ErrorCodes.ValidationError, result.ErrorCode);
+    }
 }
