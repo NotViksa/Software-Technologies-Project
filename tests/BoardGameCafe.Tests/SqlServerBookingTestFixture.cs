@@ -1,11 +1,15 @@
-﻿using BoardGameCafe.Web.Application.Abstractions;
+using BoardGameCafe.Web.Application.Abstractions;
 using BoardGameCafe.Web.Domain.Entities;
 using BoardGameCafe.Web.Domain.Enums;
+using BoardGameCafe.Web.Infrastructure.Email;
 using BoardGameCafe.Web.Infrastructure.Persistence;
 using BoardGameCafe.Web.Infrastructure.Services;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace BoardGameCafe.Tests;
 
@@ -113,7 +117,11 @@ public class SqlServerBookingTestFixture : IAsyncLifetime
         return null;
     }
     
-    public static BookingService CreateBookingService(AppDbContext db, Guid? actingUserId = null, bool isStaff = false)
+    public static BookingService CreateBookingService(
+        AppDbContext db,
+        Guid? actingUserId = null,
+        bool isStaff = false,
+        ILogger<ReservationEmailOutbox>? emailOutboxLogger = null)
     {
         var userContext = new TestUserContext
         {
@@ -124,13 +132,45 @@ public class SqlServerBookingTestFixture : IAsyncLifetime
             DisplayName = isStaff ? "Staff" : "Customer"
         };
         
-        return new BookingService(db, new SqlServerTransactionRunner(db), userContext);
+        return new BookingService(
+            db,
+            new SqlServerTransactionRunner(db),
+            userContext,
+            CreateEmailOutbox(db, emailOutboxLogger));
+    }
+
+    public static EmailOptions CreateEmailOptions() => new()
+    {
+        Brevo = new BrevoOptions
+        {
+            SenderEmail = "noreply@boardgamecafe.test",
+            SenderName = "BoardGame Café",
+            BaseUrl = "https://api.brevo.test/v3/"
+        },
+        Outbox = new OutboxOptions
+        {
+            Enabled = false,
+            TimeZoneId = "Europe/Sofia",
+            MessageTtlHours = 24
+        }
+    };
+
+    public static ReservationEmailOutbox CreateEmailOutbox(
+        AppDbContext db,
+        ILogger<ReservationEmailOutbox>? logger = null)
+    {
+        return new ReservationEmailOutbox(
+            db,
+            Options.Create(CreateEmailOptions()),
+            TimeProvider.System,
+            logger ?? NullLogger<ReservationEmailOutbox>.Instance);
     }
     
     public async Task ResetDataAsync()
     {
         await using var db = CreateDbContext();
         
+        db.EmailOutboxMessages.RemoveRange(db.EmailOutboxMessages);
         db.ReservationGames.RemoveRange(db.ReservationGames);
         db.Sessions.RemoveRange(db.Sessions);
         db.Loans.RemoveRange(db.Loans);

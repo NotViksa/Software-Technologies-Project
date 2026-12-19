@@ -22,6 +22,12 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       ConnectionStrings__DefaultConnection: "Server=sqlserver,1433;Database=BoardGameCafe;User Id=sa;Password=${SQL_SA_PASSWORD};TrustServerCertificate=True;MultipleActiveResultSets=true"
+      Email__Brevo__ApiKey: "${BREVO_API_KEY:-}"
+      Email__Brevo__BaseUrl: "${BREVO_BASE_URL:-https://api.brevo.com/v3/}"
+      Email__Brevo__SenderEmail: "${BREVO_SENDER_EMAIL:-}"
+      Email__Brevo__SenderName: "${BREVO_SENDER_NAME:-BoardGame Café}"
+      Email__Brevo__ReplyToEmail: "${BREVO_REPLY_TO_EMAIL:-}"
+      Email__Outbox__Enabled: "${EMAIL_OUTBOX_ENABLED:-false}"
     ports:
       - "8080:8080"
     depends_on:
