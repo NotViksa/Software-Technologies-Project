@@ -10,8 +10,8 @@ public static class ReservationStateMachine
     {
         return (current, next) switch
         {
-            // Pending -> Confirmed (Customer or Staff) or Cancelled (Customer or Staff)
-            (ReservationStatus.Pending, ReservationStatus.Confirmed) => true,
+            // Pending -> Confirmed (Staff) or Canceled (Customer or Staff)
+            (ReservationStatus.Pending, ReservationStatus.Confirmed) => isStaff,
             (ReservationStatus.Pending, ReservationStatus.Cancelled) => true,
             
             // Confirmed -> CheckedIn (Staff), Cancelled (Customer or Staff), NoShow (Staff)

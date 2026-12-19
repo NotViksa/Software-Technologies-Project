@@ -300,4 +300,22 @@ public class BookingServiceTests
             DisplayName = "Staff"
         };
     }
+    
+    [Fact]
+    public async Task CreateAsync_CustomerForAnotherUser_ReturnsForbidden()
+    {
+        await using var dbContext = CreateDbContext();
+        var service = CreateService(dbContext, FakeCurrentUserContext.Customer(Guid.NewGuid()));
+        
+        var command = new CreateReservationCommand(
+        CustomerUserId: Guid.NewGuid(),
+        StartAt: BaseDate.AddHours(14),
+        EndAt: BaseDate.AddHours(16),
+        PartySize: 4);
+        
+        var result = await service.CreateAsync(command, CancellationToken.None);
+        
+        Assert.True(result.IsFailure);
+        Assert.Equal(ErrorCodes.Forbidden, result.ErrorCode);
+    }
 }

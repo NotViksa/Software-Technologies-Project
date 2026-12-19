@@ -32,6 +32,18 @@ public partial class BookingService : IBookingService
             return Result<ReservationDto>.Failure(validation.ErrorCode!, validation.ErrorMessage!);
         }
         
+        if (_currentUser.IsAuthenticated && !_currentUser.IsStaff && _currentUser.UserId != command.CustomerUserId)
+        {
+            return Result<ReservationDto>.Failure(
+            ErrorCodes.Forbidden,
+            "You do not have permission to create a reservation for another customer.");
+        }
+        
+        if (!await _dbContext.Users.AsNoTracking().AnyAsync(u => u.Id == command.CustomerUserId, ct))
+        {
+            return Result<ReservationDto>.Failure(ErrorCodes.NotFound, "Customer account was not found.");
+        }
+        
         var cafe = await ResolveActiveCafeAsync(command.CafeId, ct);
         var cafeScopeId = command.CafeId ?? cafe?.Id ?? Guid.Empty;
         

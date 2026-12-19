@@ -7,7 +7,7 @@ namespace BoardGameCafe.Tests;
 public class ReservationStateMachineTests
 {
     [Theory]
-    [InlineData(ReservationStatus.Pending, ReservationStatus.Confirmed, false)]
+    [InlineData(ReservationStatus.Pending, ReservationStatus.Confirmed, true)]
     [InlineData(ReservationStatus.Pending, ReservationStatus.Cancelled, false)]
     [InlineData(ReservationStatus.Confirmed, ReservationStatus.Cancelled, false)]
     [InlineData(ReservationStatus.Confirmed, ReservationStatus.CheckedIn, true)]
@@ -30,6 +30,7 @@ public class ReservationStateMachineTests
     [InlineData(ReservationStatus.Cancelled, ReservationStatus.Confirmed, true)]  // Cannot revive cancelled
     [InlineData(ReservationStatus.Completed, ReservationStatus.InSession, true)]  // Cannot reopen completed
     [InlineData(ReservationStatus.Pending, ReservationStatus.InSession, true)]    // Cannot skip CheckedIn
+    [InlineData(ReservationStatus.Pending, ReservationStatus.Confirmed, false)]
     public void ValidateTransition_InvalidTransitions_ReturnsInvalidStateTransitionError(ReservationStatus current, ReservationStatus next, bool isStaff)
     {
         var result = ReservationStateMachine.ValidateTransition(current, next, isStaff);
