@@ -34,7 +34,7 @@ The base provides shared entities and infrastructure for modules 2-5. Services, 
 - Entity Framework Core and SQL Server
 - Bootstrap 5
 - xUnit
-- Brevo Transactional Email API v3 (typed `HttpClient`, no Brevo SDK)
+- Brevo Transactional Email API
 - Docker Compose and GitHub Actions
 
 Photography is from [Pexels](https://www.pexels.com) under the Pexels license; see `src/BoardGameCafe.Web/wwwroot/images/CREDITS.md`.
@@ -82,8 +82,6 @@ Open `http://localhost:8080`. Health check: `http://localhost:8080/health`.
 
 `SQL_SA_PASSWORD` must be set in `.env`. The file is ignored by git.
 
-Docker uses its own SQL Server container and the `sqlserver-data` volume, not the LocalDB instance used by `dotnet run`. Data created in Docker is therefore not visible in `(localdb)\mssqllocaldb`. To inspect the database used by the Docker app, connect with SQL Server Management Studio to `localhost,1433`, database `BoardGameCafe`, user `sa`, and the password from `SQL_SA_PASSWORD` in `.env`.
-
 ## Demo accounts
 
 | Role | Email | Password |
@@ -112,24 +110,9 @@ Docker uses its own SQL Server container and the `sqlserver-data` volume, not th
 
 ## Email notifications
 
-Creating a reservation and confirming or cancelling it add a pending email row in the same database transaction as the reservation change. Only the customer who owns the reservation is notified; there is no backfill for existing reservations and no email for other statuses. A hosted background worker delivers pending rows through the Brevo Transactional Email API v3 and records retries, permanent failures and provider acceptance.
+Sending is disabled by default (`Email:Outbox:Enabled=false`): the application runs without a Brevo key and reservations still produce `Pending` rows.
 
-Sending is disabled by default (`Email:Outbox:Enabled=false`): the application runs without a Brevo key and reservations still produce `Pending` rows. To see a planned row locally without a key, create a reservation and query the outbox:
-
-```powershell
-sqlcmd -S "(localdb)\mssqllocaldb" -d BoardGameCafe -E -C -Q "SELECT Status, TemplateKey, AttemptCount, NextAttemptAt FROM dbo.EmailOutboxMessages ORDER BY CreatedAt DESC;"
-```
-
-To enable real delivery locally, keep the key and the verified sender outside tracked files (User Secrets or environment variables; the local `.env` is used by Docker Compose and is ignored by git). Use a sender verified in Brevo:
-
-```powershell
-dotnet user-secrets set "Email:Brevo:ApiKey" "<your-brevo-api-key>" --project src/BoardGameCafe.Web
-dotnet user-secrets set "Email:Brevo:SenderEmail" "verified-sender@example.com" --project src/BoardGameCafe.Web
-dotnet user-secrets set "Email:Brevo:SenderName" "Your Cafe Name" --project src/BoardGameCafe.Web
-dotnet user-secrets set "Email:Outbox:Enabled" "true" --project src/BoardGameCafe.Web
-```
-
-For Docker Compose, set `BREVO_API_KEY`, `BREVO_SENDER_EMAIL` and `EMAIL_OUTBOX_ENABLED=true` in the local ignored `.env`. Tests use a fake HTTP handler and never send real email. See [Email outbox and Brevo integration](docs/email-outbox-brevo.md) for the architecture, configuration reference, retry and lease behavior, safe operational queries and rollback notes.
+For Docker, set `BREVO_API_KEY`, `BREVO_SENDER_EMAIL` and `EMAIL_OUTBOX_ENABLED=true` in the local ignored `.env`. Tests use a fake HTTP handler and never send real email.
 
 ## Database and migrations
 
