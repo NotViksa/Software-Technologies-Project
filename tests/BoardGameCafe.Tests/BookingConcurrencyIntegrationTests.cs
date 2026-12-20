@@ -4,6 +4,7 @@ using BoardGameCafe.Web.Application.Dtos;
 using BoardGameCafe.Web.Domain.Entities;
 using BoardGameCafe.Web.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
+using Xunit.Abstractions;
 
 namespace BoardGameCafe.Tests;
 
@@ -12,10 +13,12 @@ public class BookingConcurrencyIntegrationTests : IClassFixture<SqlServerBooking
 {
     private static readonly DateTime TargetDate = new(2026, 12, 1);
     private readonly SqlServerBookingTestFixture _fixture;
-    
-    public BookingConcurrencyIntegrationTests(SqlServerBookingTestFixture fixture)
+    private readonly ITestOutputHelper _testOutputHelper;
+
+    public BookingConcurrencyIntegrationTests(SqlServerBookingTestFixture fixture, ITestOutputHelper testOutputHelper)
     {
         _fixture = fixture;
+        _testOutputHelper = testOutputHelper;
     }
     
     [Fact]
@@ -354,5 +357,78 @@ public class BookingConcurrencyIntegrationTests : IClassFixture<SqlServerBooking
         Assert.True(
         averageLatencyMs < 1000,
         $"Expected average concurrent allocation latency < 1000ms, but measured {averageLatencyMs:F1}ms (batch total: {batchWatch.ElapsedMilliseconds}ms).");
+    }
+    
+    [Fact]
+    public async Task CreateAsync_20ParallelRequestsWith50TablesAnd1000Copies_CompletesWithinP95Under1Second()
+    {
+        if (!_fixture.IsAvailable)
+        {
+            return;
+        }
+        
+        const int concurrentRequests = 20;
+        var scenario = await _fixture.SeedScaleScenarioAsync(tableCount: 50, gameCount: 50, copiesPerGame: 20);
+        
+        await using (var warmupDb = _fixture.CreateDbContext())
+        {
+            var warmupService = SqlServerBookingTestFixture.CreateBookingService(warmupDb, scenario.CustomerId);
+            var warmup = await warmupService.CreateAsync(
+                new CreateReservationCommand(
+                    CustomerUserId: scenario.CustomerId,
+                    StartAt: TargetDate.AddHours(10),
+                    EndAt: TargetDate.AddHours(11),
+                    PartySize: 4,
+                    GameId: scenario.GameId,
+                    CafeId: scenario.CafeId),
+                CancellationToken.None);
+            
+            Assert.True(warmup.IsSuccess, $"{warmup.ErrorCode}: {warmup.ErrorMessage}");
+        }
+        
+        var startAt = TargetDate.AddHours(14);
+        var endAt = TargetDate.AddHours(16);
+        var startGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        
+        var tasks = Enumerable.Range(0, concurrentRequests)
+            .Select(_ => Task.Run(async () =>
+            {
+                await startGate.Task;
+                
+                var sw = Stopwatch.StartNew();
+                await using var requestDb = _fixture.CreateDbContext();
+                var bookingService = SqlServerBookingTestFixture.CreateBookingService(requestDb, scenario.CustomerId);
+                
+                var result = await bookingService.CreateAsync(
+                    new CreateReservationCommand(
+                        CustomerUserId: scenario.CustomerId,
+                        StartAt: startAt,
+                        EndAt: endAt,
+                        PartySize: 4,
+                        GameId: scenario.GameId,
+                        CafeId: scenario.CafeId),
+                    CancellationToken.None);
+                
+                sw.Stop();
+                return (Result: result, ElapsedMs: sw.Elapsed.TotalMilliseconds);
+            }))
+            .ToArray();
+        
+        startGate.SetResult();
+        var outcomes = await Task.WhenAll(tasks);
+        
+        Assert.All(outcomes, o => Assert.True(o.Result.IsSuccess, $"{o.Result.ErrorCode}: {o.Result.ErrorMessage}"));
+        Assert.Equal(concurrentRequests, outcomes.Select(o => o.Result.Value!.TableId).Distinct().Count());
+        Assert.Equal(concurrentRequests, outcomes.Select(o => o.Result.Value!.GameCopyId).Distinct().Count());
+        
+        var sortedLatencies = outcomes.Select(o => o.ElapsedMs).OrderBy(ms => ms).ToArray();
+        var p95Index = (int)Math.Ceiling(0.95 * sortedLatencies.Length) - 1;
+        var p95LatencyMs = sortedLatencies[p95Index];
+        
+        _testOutputHelper.WriteLine($"[NFR-04] 50 tables / 1000 copies (20 parallel): p95={p95LatencyMs:F1}ms, avg={sortedLatencies.Average():F1}ms, max={sortedLatencies[^1]:F1}ms");
+        
+        Assert.True(
+            p95LatencyMs <= 1000,
+            $"Expected p95 latency <= 1000ms for 50 tables / 1000 copies, but measured p95={p95LatencyMs:F1}ms (max={sortedLatencies[^1]:F1}ms).");
     }
 }
