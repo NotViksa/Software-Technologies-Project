@@ -22,7 +22,7 @@ public static class DependencyInjection
         services.AddScoped<IInventoryService, InventoryService>();
         services.AddScoped<IBookingService, BookingService>();
         services.AddScoped<SqlServerTransactionRunner>();
-        services.AddScoped<SqlServerTransactionRunner>();
+        services.AddHostedService<ReservationExpirationWorker>();
 
         return services;
     }

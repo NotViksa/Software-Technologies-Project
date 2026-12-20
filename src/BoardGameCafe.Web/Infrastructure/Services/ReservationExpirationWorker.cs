@@ -2,7 +2,8 @@
 
 namespace BoardGameCafe.Web.Infrastructure.Services;
 
-public class ReservationExpirationWorker(IServiceScopeFactory scopes,
+public sealed class ReservationExpirationWorker(
+    IServiceScopeFactory scopes,
     ILogger<ReservationExpirationWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -11,7 +12,7 @@ public class ReservationExpirationWorker(IServiceScopeFactory scopes,
         
         try
         {
-            while (!stoppingToken.IsCancellationRequested)
+            while (await timer.WaitForNextTickAsync(stoppingToken))
             {
                 try
                 {
