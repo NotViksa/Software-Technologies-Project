@@ -1,4 +1,4 @@
-﻿using System.Data;
+using System.Data;
 using BoardGameCafe.Web.Application.Common;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -21,28 +21,55 @@ public sealed class SqlServerTransactionRunner
         Func<CancellationToken, Task<Result<T>>> action,
         CancellationToken ct)
     {
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
-        
+        var connection = _dbContext.Database.GetDbConnection();
+        var openedHere = connection.State != ConnectionState.Open;
+        if (openedHere)
+        {
+            await _dbContext.Database.OpenConnectionAsync(ct);
+        }
+
         try
         {
-            if (!await TryAcquireLockAsync(cafeScopeId, reservationDate, ct))
+            var transaction = await _dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+
+            try
             {
-                return Result<T>.Failure(
-                    ErrorCodes.ReservationConflict,
-                    "Another booking request is currently being processed for this time slot. Please try again.");
+                if (!await TryAcquireLockAsync(cafeScopeId, reservationDate, ct))
+                {
+                    return Result<T>.Failure(
+                        ErrorCodes.ReservationConflict,
+                        "Another booking request is currently being processed for this time slot. Please try again.");
+                }
+
+                var result = await action(ct);
+                if (result.IsSuccess)
+                {
+                    await transaction.CommitAsync(ct);
+                }
+
+                return result;
             }
-            
-            var result = await action(ct);
-            if (result.IsSuccess)
+            catch (Exception ex) when (IsConcurrencyOrDeadlockException(ex))
             {
-                await transaction.CommitAsync(ct);
+                return Result<T>.Failure(ErrorCodes.ReservationConflict, "The selected table or game copy was just booked by another request.");
             }
-            
-            return result;
+            finally
+            {
+                await transaction.DisposeAsync();
+                if (_dbContext.Database.IsSqlServer())
+                {
+                    await _dbContext.Database.ExecuteSqlRawAsync(
+                        "SET TRANSACTION ISOLATION LEVEL READ COMMITTED",
+                        CancellationToken.None);
+                }
+            }
         }
-        catch (Exception ex) when (IsConcurrencyOrDeadlockException(ex))
+        finally
         {
-            return Result<T>.Failure(ErrorCodes.ReservationConflict, "The selected table or game copy was just booked by another request.");
+            if (openedHere)
+            {
+                await _dbContext.Database.CloseConnectionAsync();
+            }
         }
     }
     

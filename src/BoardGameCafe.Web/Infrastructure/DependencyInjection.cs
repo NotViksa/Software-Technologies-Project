@@ -1,4 +1,5 @@
 using BoardGameCafe.Web.Application.Abstractions;
+using BoardGameCafe.Web.Infrastructure.Email;
 using BoardGameCafe.Web.Infrastructure.Persistence;
 using BoardGameCafe.Web.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
@@ -22,6 +23,15 @@ public static class DependencyInjection
         services.AddScoped<IInventoryService, InventoryService>();
         services.AddScoped<IBookingService, BookingService>();
         services.AddScoped<SqlServerTransactionRunner>();
+
+        services.Configure<EmailOptions>(configuration.GetSection(EmailOptions.SectionName));
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<EmailTemplateRenderer>();
+        services.AddHttpClient<IBrevoEmailClient, BrevoEmailClient>()
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+        services.AddScoped<IReservationEmailOutbox, ReservationEmailOutbox>();
+        services.AddScoped<EmailOutboxDispatcher>();
+        services.AddHostedService<EmailOutboxProcessor>();
 
         return services;
     }

@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<title>Отменена резервация</title>
+</head>
+<body style="font-family: Arial, sans-serif; color: #222222; line-height: 1.5;">
+<p>Здравейте, {{CustomerName}},</p>
+<p>Резервацията Ви в {{CafeName}} е отменена.</p>
+<table cellpadding="6" cellspacing="0" style="border-collapse: collapse;">
+<tr><td><strong>Номер на резервацията:</strong></td><td>{{ReservationNumber}}</td></tr>
+<tr><td><strong>Маса:</strong></td><td>{{TableName}}, {{ZoneName}}</td></tr>
+<tr><td><strong>Дата:</strong></td><td>{{Date}}</td></tr>
+<tr><td><strong>Час:</strong></td><td>{{StartTime}} – {{EndTime}}</td></tr>
+<tr><td><strong>Брой хора:</strong></td><td>{{PartySize}}</td></tr>
+{{#HasGame}}<tr><td><strong>Игра:</strong></td><td>{{GameTitle}}{{GuaranteeNote}}</td></tr>
+{{/HasGame}}</table>
+<p>Ако смятате, че това е грешка, моля, свържете се с нас.</p>
+<p>{{CafeName}}</p>
+</body>
+</html>

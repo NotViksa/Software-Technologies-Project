@@ -1,0 +1,14 @@
+Здравейте, {{CustomerName}},
+
+Получихме заявката Ви за резервация в {{CafeName}}. Резервацията все още очаква потвърждение от екипа.
+
+Номер на резервацията: {{ReservationNumber}}
+Маса: {{TableName}}, {{ZoneName}}
+Дата: {{Date}}
+Час: {{StartTime}} – {{EndTime}}
+Брой хора: {{PartySize}}
+{{#HasGame}}Игра: {{GameTitle}}{{GuaranteeNote}}
+{{/HasGame}}
+Ако не сте направили тази заявка, моля, свържете се с нас.
+
+{{CafeName}}

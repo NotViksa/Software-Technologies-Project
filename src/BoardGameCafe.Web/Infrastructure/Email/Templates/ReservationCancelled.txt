@@ -1,0 +1,14 @@
+Здравейте, {{CustomerName}},
+
+Резервацията Ви в {{CafeName}} е отменена.
+
+Номер на резервацията: {{ReservationNumber}}
+Маса: {{TableName}}, {{ZoneName}}
+Дата: {{Date}}
+Час: {{StartTime}} – {{EndTime}}
+Брой хора: {{PartySize}}
+{{#HasGame}}Игра: {{GameTitle}}{{GuaranteeNote}}
+{{/HasGame}}
+Ако смятате, че това е грешка, моля, свържете се с нас.
+
+{{CafeName}}
