@@ -205,8 +205,8 @@ public class BookingServiceTests
         var ownerId = Guid.NewGuid();
         var reservation = await SeedReservationAsync(dbContext, ownerId, ReservationStatus.Confirmed);
         
-        var service = CreateService(dbContext, FakeCurrentUserContext.Staff(ownerId));
-        var result = await service.ChangeStatusAsync(reservation.Id, ReservationStatus.InSession, CancellationToken.None);
+        var service = CreateService(dbContext, FakeCurrentUserContext.Customer(ownerId));
+        var result = await service.ChangeStatusAsync(reservation.Id, ReservationStatus.CheckedIn, CancellationToken.None);
         
         Assert.True(result.IsFailure);
         Assert.Equal(ErrorCodes.InvalidStateTransition, result.ErrorCode);
@@ -230,17 +230,22 @@ public class BookingServiceTests
     }
     
     [Fact]
-    public async Task ProcessExpirationsAsync_UpdatesExpiredConfirmedAndInSessionOnly()
+    public async Task ProcessExpirationsAsync_UpdatesExpiredConfirmedAndInSessionRespecting15MinGrace()
     {
         await using var dbContext = CreateDbContext();
         
-        // 14:00 - 16:00 Confirmed -> at 14:20 should become NoShow (past 15-min grace)
+        // 14:00 - 16:00 Confirmed -> at 14:20 should become NoShow (20 min past StartAt)
         var expiredConfirmed = await SeedReservationAsync(dbContext, Guid.NewGuid(), ReservationStatus.Confirmed);
         
-        // 14:00 - 16:00 InSession -> at 16:05 should become Overdue (shifted earlier to test same clock)
+        // 12:00 - 14:00 InSession -> at 14:20 should become Overdue (20 min past EndAt > 15-min grace)
         var expiredInSession = await SeedReservationAsync(dbContext, Guid.NewGuid(), ReservationStatus.InSession);
         expiredInSession.StartAt = BaseDate.AddHours(12);
         expiredInSession.EndAt = BaseDate.AddHours(14);
+        
+        // 12:00 - 14:10 InSession -> at 14:20 is within 15-min grace, must remain InSession
+        var withinGraceInSession = await SeedReservationAsync(dbContext, Guid.NewGuid(), ReservationStatus.InSession);
+        withinGraceInSession.StartAt = BaseDate.AddHours(12);
+        withinGraceInSession.EndAt = BaseDate.AddHours(14).AddMinutes(10);
         
         // 14:00 - 16:00 Pending -> should NOT be touched
         var untouchedPending = await SeedReservationAsync(dbContext, Guid.NewGuid());
@@ -253,7 +258,29 @@ public class BookingServiceTests
         Assert.Equal(2, updatedCount);
         Assert.Equal(ReservationStatus.NoShow, (await dbContext.Reservations.FindAsync(expiredConfirmed.Id))!.Status);
         Assert.Equal(ReservationStatus.Overdue, (await dbContext.Reservations.FindAsync(expiredInSession.Id))!.Status);
+        Assert.Equal(ReservationStatus.InSession, (await dbContext.Reservations.FindAsync(withinGraceInSession.Id))!.Status);
         Assert.Equal(ReservationStatus.Pending, (await dbContext.Reservations.FindAsync(untouchedPending.Id))!.Status);
+        Assert.Equal(2, await dbContext.AuditLogs.CountAsync());
+    }
+    
+    [Fact]
+    public async Task ChangeStatusAsync_ValidTransition_WritesAuditLogEntry()
+    {
+        await using var dbContext = CreateDbContext();
+        var staffId = Guid.NewGuid();
+        var reservation = await SeedReservationAsync(dbContext, Guid.NewGuid(), ReservationStatus.Pending);
+        
+        var service = CreateService(dbContext, FakeCurrentUserContext.Staff(staffId));
+        var result = await service.ChangeStatusAsync(reservation.Id, ReservationStatus.Confirmed, CancellationToken.None);
+        
+        Assert.True(result.IsSuccess);
+        
+        var log = await dbContext.AuditLogs.SingleAsync();
+        
+        Assert.Equal(staffId, log.UserId);
+        Assert.Equal("Reservation.Confirmed", log.Action);
+        Assert.Equal(nameof(Reservation), log.EntityName);
+        Assert.Contains(reservation.Id.ToString(), log.Details);
     }
     
     private sealed class FakeCurrentUserContext : ICurrentUserContext
@@ -283,5 +310,23 @@ public class BookingServiceTests
             IsManager = false,
             DisplayName = "Staff"
         };
+    }
+    
+    [Fact]
+    public async Task CreateAsync_CustomerForAnotherUser_ReturnsForbidden()
+    {
+        await using var dbContext = CreateDbContext();
+        var service = CreateService(dbContext, FakeCurrentUserContext.Customer(Guid.NewGuid()));
+        
+        var command = new CreateReservationCommand(
+        CustomerUserId: Guid.NewGuid(),
+        StartAt: BaseDate.AddHours(14),
+        EndAt: BaseDate.AddHours(16),
+        PartySize: 4);
+        
+        var result = await service.CreateAsync(command, CancellationToken.None);
+        
+        Assert.True(result.IsFailure);
+        Assert.Equal(ErrorCodes.Forbidden, result.ErrorCode);
     }
 }

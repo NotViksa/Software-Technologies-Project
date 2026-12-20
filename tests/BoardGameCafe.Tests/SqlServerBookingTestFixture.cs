@@ -181,6 +181,7 @@ public class SqlServerBookingTestFixture : IAsyncLifetime
         db.Zones.RemoveRange(db.Zones);
         db.Cafes.RemoveRange(db.Cafes);
         db.Users.RemoveRange(db.Users);
+        db.AuditLogs.RemoveRange(db.AuditLogs);
         
         await db.SaveChangesAsync();
     }
@@ -244,6 +245,79 @@ public class SqlServerBookingTestFixture : IAsyncLifetime
         await db.SaveChangesAsync();
         
         return new SeededScenario(cafe.Id, table.Id, customer.Id, game?.Id, copy?.Id);
+    }
+    
+    public async Task<SeededScenario> SeedScaleScenarioAsync(int tableCount = 50, int gameCount = 50, int copiesPerGame = 20)
+    {
+        await ResetDataAsync();
+        await using var db = CreateDbContext();
+        
+        var cafe = new Cafe
+        {
+            Name = "BoardGame Café Sofia",
+            Address = "10 Vitosha Blvd",
+            OpeningTime = new TimeSpan(10, 0, 0),
+            ClosingTime = new TimeSpan(23, 0, 0),
+            IsActive = true
+        };
+        
+        var zone = new Zone { Name = "Main Hall", IsActive = true };
+        var customer = new ApplicationUser
+        {
+            UserName = $"scale-customer-{Guid.NewGuid():N}@local.test",
+            Email = $"scale-customer-{Guid.NewGuid():N}@local.test",
+            DisplayName = "Scale Test Customer"
+        };
+        
+        var tables = Enumerable.Range(1, tableCount)
+            .Select(i => new Table
+            {
+                Zone = zone,
+                ZoneId = zone.Id,
+                Name = $"T{i:D2}",
+                Capacity = 4,
+                IsActive = true
+            })
+            .ToList();
+        
+        var games = new List<Game>(gameCount);
+        var copies = new List<GameCopy>(gameCount * copiesPerGame);
+        
+        for (var g = 1; g <= gameCount; g++)
+        {
+            var game = new Game
+            {
+                Title = $"Scale Game {g:D2}",
+                MinPlayers = 2,
+                MaxPlayers = 6,
+                DurationMinutes = 60,
+                IsActive = true
+            };
+            games.Add(game);
+            
+            for (var c = 1; c <= copiesPerGame; c++)
+            {
+                copies.Add(new GameCopy
+                {
+                    Game = game,
+                    GameId = game.Id,
+                    InventoryCode = $"G{g:D2}-C{c:D3}",
+                    Condition = GameCondition.New,
+                    Status = GameCopyStatus.Available
+                });
+            }
+        }
+        
+        db.Cafes.Add(cafe);
+        db.Zones.Add(zone);
+        db.Users.Add(customer);
+        db.Tables.AddRange(tables);
+        db.Games.AddRange(games);
+        db.GameCopies.AddRange(copies);
+        
+        await db.SaveChangesAsync();
+        
+        return new SeededScenario(cafe.Id, tables[0].Id, customer.Id, games[0].Id, copies[0].Id);
     }
     
     public sealed record SeededScenario(

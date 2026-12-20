@@ -10,8 +10,8 @@ public static class ReservationStateMachine
     {
         return (current, next) switch
         {
-            // Pending -> Confirmed (Customer or Staff) or Cancelled (Customer or Staff)
-            (ReservationStatus.Pending, ReservationStatus.Confirmed) => true,
+            // Pending -> Confirmed (Staff) or Canceled (Customer or Staff)
+            (ReservationStatus.Pending, ReservationStatus.Confirmed) => isStaff,
             (ReservationStatus.Pending, ReservationStatus.Cancelled) => true,
             
             // Confirmed -> CheckedIn (Staff), Cancelled (Customer or Staff), NoShow (Staff)
@@ -45,6 +45,7 @@ public static class ReservationStateMachine
     }
     
     public const int NoShowGracePeriodMinutes = 15;
+    public const int OverdueGracePeriodMinutes = 15;
     
     public static bool ShouldMarkNoShow(ReservationStatus status, DateTime startAt, DateTime currentTime, int gracePeriodMinutes = NoShowGracePeriodMinutes)
     {
@@ -52,23 +53,24 @@ public static class ReservationStateMachine
                currentTime >= startAt.AddMinutes(gracePeriodMinutes);
     }
     
-    public static bool ShouldMarkOverdue(ReservationStatus status, DateTime endAt, DateTime currentTime)
+    public static bool ShouldMarkOverdue(ReservationStatus status, DateTime endAt, DateTime currentTime, int gracePeriodMinutes = OverdueGracePeriodMinutes)
     {
         return status == ReservationStatus.InSession &&
-               currentTime > endAt;
+               currentTime > endAt.AddMinutes(gracePeriodMinutes);
     }
     
     public static ReservationStatus? EvaluateAutomaticTransition(
         Reservation reservation,
         DateTime currentTime,
-        int noShowGracePeriodMinutes = NoShowGracePeriodMinutes)
+        int noShowGracePeriodMinutes = NoShowGracePeriodMinutes,
+        int overdueGracePeriodMinutes = OverdueGracePeriodMinutes)
     {
         if (ShouldMarkNoShow(reservation.Status, reservation.StartAt, currentTime, noShowGracePeriodMinutes))
         {
             return ReservationStatus.NoShow;
         }
         
-        if (ShouldMarkOverdue(reservation.Status, reservation.EndAt, currentTime))
+        if (ShouldMarkOverdue(reservation.Status, reservation.EndAt, currentTime, overdueGracePeriodMinutes))
         {
             return ReservationStatus.Overdue;
         }
