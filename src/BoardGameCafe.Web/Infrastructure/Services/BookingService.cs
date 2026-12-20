@@ -1,10 +1,11 @@
-﻿using BoardGameCafe.Web.Application.Abstractions;
+using BoardGameCafe.Web.Application.Abstractions;
 using BoardGameCafe.Web.Application.Common;
 using BoardGameCafe.Web.Application.Dtos;
 using BoardGameCafe.Web.Domain.Entities;
 using BoardGameCafe.Web.Domain.Enums;
 using BoardGameCafe.Web.Domain.Rules;
 using BoardGameCafe.Web.Infrastructure.Persistence;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace BoardGameCafe.Web.Infrastructure.Services;
@@ -16,12 +17,18 @@ public partial class BookingService : IBookingService
     private readonly AppDbContext _dbContext;
     private readonly SqlServerTransactionRunner _transactionRunner;
     private readonly ICurrentUserContext _currentUser;
+    private readonly IReservationEmailOutbox _emailOutbox;
     
-    public BookingService(AppDbContext dbContext, SqlServerTransactionRunner transactionRunner, ICurrentUserContext currentUser)
+    public BookingService(
+        AppDbContext dbContext,
+        SqlServerTransactionRunner transactionRunner,
+        ICurrentUserContext currentUser,
+        IReservationEmailOutbox emailOutbox)
     {
         _dbContext = dbContext;
         _transactionRunner = transactionRunner;
         _currentUser = currentUser;
+        _emailOutbox = emailOutbox;
     }
     
     public async Task<Result<ReservationDto>> CreateAsync(CreateReservationCommand command, CancellationToken ct)
@@ -103,6 +110,18 @@ public partial class BookingService : IBookingService
         var reservation = BuildReservationEntity(command, allocation.Value.Table, allocation.Value.Copy, out var reservationGame);
         
         _dbContext.Reservations.Add(reservation);
+        await _emailOutbox.ScheduleAsync(
+            new ReservationEmailRequest(
+                reservation.Id,
+                ReservationEmailEvent.Created,
+                reservation.CustomerUserId,
+                reservation.TableId,
+                reservation.StartAt,
+                reservation.EndAt,
+                reservation.PartySize,
+                reservationGame?.GameId,
+                reservationGame?.IsCopyGuaranteed ?? false),
+            ct);
         await _dbContext.SaveChangesAsync(ct);
         
         return Result<ReservationDto>.Success(MapToDto(reservation, allocation.Value.Table, reservationGame));
@@ -119,6 +138,7 @@ public partial class BookingService : IBookingService
         
         var reservation = await _dbContext.Reservations
             .Include(r => r.Sessions)
+            .Include(r => r.Games)
             .FirstOrDefaultAsync(r => r.Id == reservationId, ct);
         
         if (reservation is null)
@@ -140,6 +160,30 @@ public partial class BookingService : IBookingService
         var previousStatus = reservation.Status;
         reservation.Status = newStatus;
         SyncSessionLifecycle(newStatus, reservation);
+
+        var emailEvent = newStatus switch
+        {
+            ReservationStatus.Confirmed => ReservationEmailEvent.Confirmed,
+            ReservationStatus.Cancelled => ReservationEmailEvent.Cancelled,
+            _ => (ReservationEmailEvent?)null
+        };
+
+        if (emailEvent.HasValue)
+        {
+            var reservationGame = reservation.Games.FirstOrDefault();
+            await _emailOutbox.ScheduleAsync(
+                new ReservationEmailRequest(
+                    reservation.Id,
+                    emailEvent.Value,
+                    reservation.CustomerUserId,
+                    reservation.TableId,
+                    reservation.StartAt,
+                    reservation.EndAt,
+                    reservation.PartySize,
+                    reservationGame?.GameId,
+                    reservationGame?.IsCopyGuaranteed ?? false),
+                ct);
+        }
         
         _dbContext.AuditLogs.Add(new AuditLog
         {
@@ -157,6 +201,10 @@ public partial class BookingService : IBookingService
             return Result.Success();
         }
         catch (DbUpdateConcurrencyException)
+        {
+            return Result.Failure(ErrorCodes.ReservationConflict, "The reservation was modified by another request. Please refresh and try again.");
+        }
+        catch (DbUpdateException ex) when (IsUniqueConstraintViolation(ex))
         {
             return Result.Failure(ErrorCodes.ReservationConflict, "The reservation was modified by another request. Please refresh and try again.");
         }
@@ -204,5 +252,11 @@ public partial class BookingService : IBookingService
         }
         
         return updatedCount;
+    }
+
+    private static bool IsUniqueConstraintViolation(DbUpdateException ex)
+    {
+        var sqlException = ex.InnerException as SqlException;
+        return sqlException?.Number is 2601 or 2627;
     }
 }

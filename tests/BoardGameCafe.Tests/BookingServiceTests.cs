@@ -1,11 +1,14 @@
-﻿using BoardGameCafe.Web.Application.Abstractions;
+using BoardGameCafe.Web.Application.Abstractions;
 using BoardGameCafe.Web.Application.Common;
 using BoardGameCafe.Web.Application.Dtos;
 using BoardGameCafe.Web.Domain.Entities;
 using BoardGameCafe.Web.Domain.Enums;
+using BoardGameCafe.Web.Infrastructure.Email;
 using BoardGameCafe.Web.Infrastructure.Persistence;
 using BoardGameCafe.Web.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace BoardGameCafe.Tests;
 
@@ -22,7 +25,15 @@ public class BookingServiceTests
         return new AppDbContext(options);
     }
     
-    private static BookingService CreateService(AppDbContext db, ICurrentUserContext userContext) => new(db, new SqlServerTransactionRunner(db), userContext);
+    private static BookingService CreateService(AppDbContext db, ICurrentUserContext userContext)
+    {
+        var emailOutbox = new ReservationEmailOutbox(
+            db,
+            Options.Create(SqlServerBookingTestFixture.CreateEmailOptions()),
+            TimeProvider.System,
+            NullLogger<ReservationEmailOutbox>.Instance);
+        return new BookingService(db, new SqlServerTransactionRunner(db), userContext, emailOutbox);
+    }
     
     private static async Task<Reservation> SeedReservationAsync(AppDbContext dbContext, Guid customerId, ReservationStatus status = ReservationStatus.Pending)
     {

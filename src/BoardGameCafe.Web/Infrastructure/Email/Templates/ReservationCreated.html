@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<title>Получена заявка за резервация</title>
+</head>
+<body style="font-family: Arial, sans-serif; color: #222222; line-height: 1.5;">
+<p>Здравейте, {{CustomerName}},</p>
+<p>Получихме заявката Ви за резервация в {{CafeName}}. Резервацията все още очаква потвърждение от екипа.</p>
+<table cellpadding="6" cellspacing="0" style="border-collapse: collapse;">
+<tr><td><strong>Номер на резервацията:</strong></td><td>{{ReservationNumber}}</td></tr>
+<tr><td><strong>Маса:</strong></td><td>{{TableName}}, {{ZoneName}}</td></tr>
+<tr><td><strong>Дата:</strong></td><td>{{Date}}</td></tr>
+<tr><td><strong>Час:</strong></td><td>{{StartTime}} – {{EndTime}}</td></tr>
+<tr><td><strong>Брой хора:</strong></td><td>{{PartySize}}</td></tr>
+{{#HasGame}}<tr><td><strong>Игра:</strong></td><td>{{GameTitle}}{{GuaranteeNote}}</td></tr>
+{{/HasGame}}</table>
+<p>Ако не сте направили тази заявка, моля, свържете се с нас.</p>
+<p>{{CafeName}}</p>
+</body>
+</html>

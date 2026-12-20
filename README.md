@@ -24,7 +24,7 @@ The base provides shared entities and infrastructure for modules 2-5. Services, 
 | Availability and booking | Slot search by date, party size and duration, automatic table allocation, customer reservations and cancellation |
 | Inventory | Game copies, loans and returns, damage tracking |
 | Identity and administration | Registration and login, roles, café/zone/table administration, staff confirmation and audit trail |
-| Email notifications | Planned: outbox and Brevo delivery |
+| Email notifications | Transactional outbox for reservation created/confirmed/cancelled emails, delivered by a background worker through Brevo |
 
 ## Technology
 
@@ -34,6 +34,7 @@ The base provides shared entities and infrastructure for modules 2-5. Services, 
 - Entity Framework Core and SQL Server
 - Bootstrap 5
 - xUnit
+- Brevo Transactional Email API
 - Docker Compose and GitHub Actions
 
 Photography is from [Pexels](https://www.pexels.com) under the Pexels license; see `src/BoardGameCafe.Web/wwwroot/images/CREDITS.md`.
@@ -106,6 +107,12 @@ Open `http://localhost:8080`. Health check: `http://localhost:8080/health`.
 4. Sign in as the customer, create a reservation, open `Моите резервирания` and cancel it.
 5. Sign in as the employee and confirm or check in reservations from the staff panel.
 6. Sign in as the manager and review the dashboard and administration pages.
+
+## Email notifications
+
+Sending is disabled by default (`Email:Outbox:Enabled=false`): the application runs without a Brevo key and reservations still produce `Pending` rows.
+
+For Docker, set `BREVO_API_KEY`, `BREVO_SENDER_EMAIL` and `EMAIL_OUTBOX_ENABLED=true` in the local ignored `.env`. Tests use a fake HTTP handler and never send real email.
 
 ## Database and migrations
 
